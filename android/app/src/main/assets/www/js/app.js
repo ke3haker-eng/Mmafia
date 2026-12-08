@@ -245,8 +245,8 @@ function renderWelcome() {
   el.innerHTML = `
     ${topBarHtml(false)}
     <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:12px 4px;">
-      <div class="hero-emblem-wrap">
-        <img src="./assets/hero-emblem.jpg" class="hero-emblem-img" alt="MAFIA" />
+      <div class="hero-emblem-transparent">
+        <img src="./assets/hero-emblem.png" alt="MAFIA" />
       </div>
       <div class="welcome-stagger" style="width:100%;display:flex;flex-direction:column;align-items:center;">
         <h1 style="font-size:2.6rem;font-weight:900;margin:0 0 8px;">المافيا</h1>
@@ -332,43 +332,97 @@ function renderSetup() {
       listBox.innerHTML = savedNames
         .map(
           (n, idx) => `
-          <div class="rank-row" style="margin:0;padding:9px 12px;">
+          <div class="player-drag-row" data-row-idx="${idx}">
             <div style="display:flex;align-items:center;gap:8px;flex:1;min-width:0;">
+              <span class="drag-grip" data-drag-grip="${idx}" aria-label="Drag">${UI_ICONS.grip}</span>
               <span class="badge" style="background:var(--amber-soft);color:var(--amber);">${idx + 1}</span>
               <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(n)}</span>
             </div>
-            <div style="display:flex;align-items:center;gap:4px;">
-              <button class="step-btn" data-mv-up="${idx}" ${idx === 0 ? 'disabled style="opacity:0.3;"' : ''} aria-label="Up">${UI_ICONS.up}</button>
-              <button class="step-btn" data-mv-dn="${idx}" ${idx === savedNames.length - 1 ? 'disabled style="opacity:0.3;"' : ''} aria-label="Down">${UI_ICONS.down}</button>
-              <button class="step-btn" data-ed-player="${idx}" aria-label="Edit">${UI_ICONS.edit}</button>
-              <button class="step-btn" data-rm-player="${idx}" style="color:var(--red);" aria-label="Remove">${UI_ICONS.close}</button>
+            <div style="display:flex;align-items:center;gap:2px;">
+              <button class="flat-icon-btn" data-ed-player="${idx}" aria-label="Edit">${UI_ICONS.edit}</button>
+              <button class="flat-icon-btn" data-rm-player="${idx}" style="color:var(--red);" aria-label="Remove">${UI_ICONS.close}</button>
             </div>
           </div>`
         )
         .join('');
 
-      listBox.querySelectorAll('[data-mv-up]').forEach((b) => {
-        b.onclick = () => {
-          const i = Number(b.dataset.mvUp);
-          if (i > 0) {
-            [savedNames[i - 1], savedNames[i]] = [savedNames[i], savedNames[i - 1]];
-            saveSettings();
-            SND.tap();
-            refreshPlayersList();
-          }
+      // Smooth pointer drag-and-drop (via grip immediately OR long-press on row)
+      listBox.querySelectorAll('.player-drag-row').forEach((row) => {
+        let dragActive = false;
+        let holdTimer = null;
+        let startY = 0;
+        let currentIdx = Number(row.dataset.rowIdx);
+
+        const startDrag = (clientY) => {
+          dragActive = true;
+          startY = clientY;
+          row.classList.add('dragging');
+          if (navigator.vibrate) navigator.vibrate(15);
         };
-      });
-      listBox.querySelectorAll('[data-mv-dn]').forEach((b) => {
-        b.onclick = () => {
-          const i = Number(b.dataset.mvDn);
-          if (i < savedNames.length - 1) {
-            [savedNames[i + 1], savedNames[i]] = [savedNames[i], savedNames[i + 1]];
-            saveSettings();
-            SND.tap();
-            refreshPlayersList();
-          }
+
+        const endDrag = () => {
+          clearTimeout(holdTimer);
+          if (!dragActive) return;
+          dragActive = false;
+          row.classList.remove('dragging');
+          row.style.transform = '';
+          saveSettings();
+          refreshPlayersList();
         };
+
+        row.addEventListener('pointerdown', (e) => {
+          if (e.target.closest('button')) return;
+          const isGrip = Boolean(e.target.closest('[data-drag-grip]'));
+          const y0 = e.clientY;
+          if (isGrip) {
+            e.preventDefault();
+            row.setPointerCapture(e.pointerId);
+            startDrag(y0);
+          } else {
+            holdTimer = setTimeout(() => {
+              try { row.setPointerCapture(e.pointerId); } catch {}
+              startDrag(y0);
+            }, 160);
+          }
+        });
+
+        row.addEventListener('pointermove', (e) => {
+          if (!dragActive) {
+            if (holdTimer && Math.abs(e.clientY - startY) > 10) clearTimeout(holdTimer);
+            return;
+          }
+          e.preventDefault();
+          const dy = e.clientY - startY;
+          row.style.transform = `translateY(${dy}px) scale(1.03)`;
+
+          const rows = [...listBox.querySelectorAll('.player-drag-row')];
+          const rowHeight = row.getBoundingClientRect().height + 8;
+          const shift = Math.round(dy / rowHeight);
+          const targetIdx = Math.max(0, Math.min(savedNames.length - 1, currentIdx + shift));
+          if (targetIdx !== currentIdx) {
+            const [moved] = savedNames.splice(currentIdx, 1);
+            savedNames.splice(targetIdx, 0, moved);
+            currentIdx = targetIdx;
+            startY = e.clientY;
+            row.style.transform = 'scale(1.03)';
+            SND.tap();
+            // Update row numbers & order visually without losing drag
+            const parent = row.parentNode;
+            const refNode = rows[targetIdx];
+            if (shift > 0) parent.insertBefore(row, refNode.nextSibling);
+            else parent.insertBefore(row, refNode);
+            [...listBox.querySelectorAll('.player-drag-row')].forEach((rEl, newI) => {
+              rEl.dataset.rowIdx = String(newI);
+              const badge = rEl.querySelector('.badge');
+              if (badge) badge.textContent = String(newI + 1);
+            });
+          }
+        });
+
+        row.addEventListener('pointerup', endDrag);
+        row.addEventListener('pointercancel', endDrag);
       });
+
       listBox.querySelectorAll('[data-ed-player]').forEach((b) => {
         b.onclick = () => {
           const i = Number(b.dataset.edPlayer);
@@ -1038,5 +1092,15 @@ window.handleAndroidBack = () => {
   return true;
 };
 
+function playSplash() {
+  const splashEl = document.getElementById('s-splash');
+  splashEl.innerHTML = UI_ICONS.blinkEyes;
+  goTo('s-splash');
+  setTimeout(() => {
+    goTo('s-welcome');
+    renderWelcome();
+  }, 1850);
+}
+
 loadSettings();
-renderWelcome();
+playSplash();

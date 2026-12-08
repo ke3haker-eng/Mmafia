@@ -587,3 +587,100 @@ html, body {
 }
 
 .hidden { display: none !important; }
+
+/* Splash Blinking Eyes */
+#s-splash {
+  align-items: center;
+  justify-content: center;
+}
+
+.splash-eyes-svg {
+  width: 120px;
+  height: 44px;
+  filter: drop-shadow(0 0 14px rgba(255, 255, 255, 0.35));
+}
+
+.eye-shape {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: eyeBlink 1.7s ease-in-out forwards;
+}
+
+@keyframes eyeBlink {
+  0% { opacity: 0; transform: scaleY(0.1); }
+  18% { opacity: 1; transform: scaleY(1); }
+  36% { transform: scaleY(0.08); }
+  50% { transform: scaleY(1); }
+  72% { transform: scaleY(0.08); }
+  86% { opacity: 1; transform: scaleY(1); }
+  100% { opacity: 0.9; transform: scaleY(1); }
+}
+
+/* Transparent Hero Emblem (zero box!) */
+.hero-emblem-transparent {
+  position: relative;
+  width: 175px;
+  height: 175px;
+  margin: 0 auto 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: splashIntro 0.8s cubic-bezier(0.22, 1, 0.36, 1) forwards, idleFloat 4s ease-in-out 0.9s infinite;
+}
+
+.hero-emblem-transparent img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 10px 24px rgba(245, 158, 11, 0.22));
+}
+
+/* Borderless Flat Action Icons & Smooth Drag Row */
+.flat-icon-btn {
+  background: transparent;
+  border: none;
+  padding: 6px;
+  color: var(--text2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  border-radius: 8px;
+}
+
+.flat-icon-btn:active {
+  transform: scale(0.88);
+  opacity: 0.7;
+}
+
+.player-drag-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  font-weight: 700;
+  touch-action: pan-y;
+  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+}
+
+.player-drag-row.dragging {
+  position: relative;
+  z-index: 20;
+  transform: scale(1.03);
+  border-color: var(--amber);
+  background: var(--surface);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  touch-action: none;
+}
+
+.drag-grip {
+  color: var(--text3);
+  padding: 4px;
+  display: inline-flex;
+  align-items: center;
+  cursor: grab;
+  touch-action: none;
+}

@@ -30,6 +30,11 @@ export const UI_ICONS = {
   up: svgWrap(`<polyline points="18 15 12 9 6 15"/>`),
   down: svgWrap(`<polyline points="6 9 12 15 18 9"/>`),
   edit: svgWrap(`<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>`),
+  grip: svgWrap(`<circle cx="9" cy="6" r="1.3" fill="currentColor" stroke="none"/><circle cx="15" cy="6" r="1.3" fill="currentColor" stroke="none"/><circle cx="9" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="9" cy="18" r="1.3" fill="currentColor" stroke="none"/><circle cx="15" cy="18" r="1.3" fill="currentColor" stroke="none"/>`),
+  blinkEyes: `<svg class="splash-eyes-svg" viewBox="0 0 120 44" fill="none" aria-hidden="true">
+    <path class="eye-shape" d="M12 18 Q28 24 44 26 Q32 34 16 28 Q11 23 12 18 Z" fill="#ffffff"/>
+    <path class="eye-shape" d="M108 18 Q92 24 76 26 Q88 34 104 28 Q109 23 108 18 Z" fill="#ffffff"/>
+  </svg>`,
   close: svgWrap(`<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>`),
   gavel: svgWrap(`<path d="M14 13l-8.5 8.5a2.12 2.12 0 1 1-3-3L11 10"/><path d="M16 16l6-6"/><path d="M8 8l6-6"/><path d="M9 7l8 8"/><path d="M21 11l-8-8"/>`)
 };
