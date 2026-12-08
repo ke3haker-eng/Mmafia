@@ -40,6 +40,14 @@
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+input, textarea {
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 html, body {
@@ -149,21 +157,96 @@ html, body {
 
 /* Hero Badges & Icons */
 .hero-icon-box {
-  width: 64px;
-  height: 64px;
-  border-radius: 18px;
-  background: var(--surface2);
-  border: 1px solid var(--border);
+  background: transparent;
+  border: none;
   color: var(--amber);
   display: flex;
   align-items: center;
   justify-content: center;
-  margin: 0 auto 14px;
+  margin: 0 auto 12px;
 }
 
 .hero-icon-box .svg-icon {
-  width: 32px;
-  height: 32px;
+  width: 64px;
+  height: 64px;
+  filter: drop-shadow(0 6px 16px rgba(245, 158, 11, 0.28));
+}
+
+.hero-emblem-wrap {
+  position: relative;
+  width: 170px;
+  height: 170px;
+  margin: 0 auto 14px;
+  border-radius: 36px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: splashIntro 0.9s cubic-bezier(0.22, 1, 0.36, 1) forwards, idleFloat 4s ease-in-out 1s infinite;
+}
+
+.hero-emblem-wrap::before {
+  content: '';
+  position: absolute;
+  inset: -12px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(245, 158, 11, 0.32), rgba(239, 68, 68, 0.14), transparent 70%);
+  animation: glowPulse 3.2s ease-in-out infinite;
+  z-index: 0;
+}
+
+.hero-emblem-img {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 32px;
+  -webkit-mask-image: radial-gradient(circle, #000 62%, transparent 98%);
+  mask-image: radial-gradient(circle, #000 62%, transparent 98%);
+}
+
+.hero-emblem-wrap::after {
+  content: '';
+  position: absolute;
+  top: -50%;
+  left: -75%;
+  width: 50%;
+  height: 200%;
+  background: linear-gradient(110deg, transparent, rgba(255, 255, 255, 0.22), transparent);
+  transform: rotate(20deg);
+  z-index: 2;
+  pointer-events: none;
+  animation: glimmerSweep 4.5s ease-in-out 1.2s infinite;
+}
+
+.welcome-stagger {
+  animation: staggerIn 0.75s cubic-bezier(0.22, 1, 0.36, 1) 0.25s both;
+}
+
+@keyframes splashIntro {
+  0% { opacity: 0; transform: scale(1.28) translateY(24px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes idleFloat {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-7px); }
+}
+
+@keyframes glowPulse {
+  0%, 100% { opacity: 0.55; transform: scale(0.96); }
+  50% { opacity: 1; transform: scale(1.06); }
+}
+
+@keyframes glimmerSweep {
+  0%, 68% { left: -75%; }
+  100% { left: 150%; }
+}
+
+@keyframes staggerIn {
+  0% { opacity: 0; transform: translateY(18px); }
+  100% { opacity: 1; transform: translateY(0); }
 }
 
 .hero-gradient-banner {

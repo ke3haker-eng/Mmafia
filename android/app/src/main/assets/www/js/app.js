@@ -245,21 +245,23 @@ function renderWelcome() {
   el.innerHTML = `
     ${topBarHtml(false)}
     <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:12px 4px;">
-      <div class="hero-icon-box" style="width:92px;height:92px;border-radius:26px;margin-bottom:20px;">
-        ${UI_ICONS.logo}
+      <div class="hero-emblem-wrap">
+        <img src="./assets/hero-emblem.jpg" class="hero-emblem-img" alt="MAFIA" />
       </div>
-      <h1 style="font-size:2.6rem;font-weight:900;margin:0 0 8px;">المافيا</h1>
-      <p class="screen-sub" style="font-size:0.98rem;max-width:320px;margin:0 0 28px;">
-        اسأل، استنتج، واكتشف المافيا قبل أن تبتلع المدينة!
-      </p>
+      <div class="welcome-stagger" style="width:100%;display:flex;flex-direction:column;align-items:center;">
+        <h1 style="font-size:2.6rem;font-weight:900;margin:0 0 8px;">المافيا</h1>
+        <p class="screen-sub" style="font-size:0.98rem;max-width:320px;margin:0 0 26px;">
+          اسأل، استنتج، واكتشف المافيا قبل أن تبتلع المدينة!
+        </p>
 
-      <button class="btn btn-amber" id="btn-go-setup" style="margin-bottom:12px;">
-        ${UI_ICONS.play} ابدأ اللعب
-      </button>
+        <button class="btn btn-amber" id="btn-go-setup" style="margin-bottom:12px;">
+          ${UI_ICONS.play} ابدأ اللعب
+        </button>
 
-      <div class="grid-2" style="width:100%;">
-        <button class="btn btn-secondary" id="btn-show-rules">${UI_ICONS.book} شرح اللعبة</button>
-        <button class="btn btn-secondary" id="btn-show-roles">${UI_ICONS.info} الأدوار (20)</button>
+        <div class="grid-2" style="width:100%;">
+          <button class="btn btn-secondary" id="btn-show-rules">${UI_ICONS.book} شرح اللعبة</button>
+          <button class="btn btn-secondary" id="btn-show-roles">${UI_ICONS.info} الأدوار (20)</button>
+        </div>
       </div>
     </div>
   `;
@@ -290,7 +292,7 @@ function renderSetup() {
     const canProceed = savedNames.length >= 5 && savedNames.length <= 30;
     el.innerHTML = `
       ${topBarHtml(true)}
-      <div style="text-align:center;margin-bottom:16px;">
+      <div style="text-align:center;margin-bottom:14px;">
         <div class="hero-icon-box">${UI_ICONS.users}</div>
         <h2 class="screen-title">إضافة اللاعبين</h2>
         <div class="screen-sub">من 5 إلى 30 لاعباً في المافيا</div>
@@ -299,29 +301,16 @@ function renderSetup() {
       <div class="card">
         <div style="font-weight:800;margin-bottom:8px;">اسم اللاعب</div>
         <div style="display:flex;gap:8px;margin-bottom:14px;">
-          <input class="player-input" id="new-player-name" placeholder="مثال: محمد" style="flex:1;" />
+          <input class="player-input" id="new-player-name" placeholder="اكتب الاسم واضغط إضافة..." autocomplete="off" style="flex:1;" />
           <button class="btn btn-amber" id="btn-add-player" style="width:auto;padding:12px 18px;">${UI_ICONS.plus} إضافة</button>
         </div>
 
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-          <span style="font-weight:700;font-size:0.88rem;">اللاعبون</span>
-          <span class="screen-sub">${savedNames.length} / 30</span>
+          <span style="font-weight:700;font-size:0.88rem;">اللاعبون (يمكنك التعديل وإعادة الترتيب)</span>
+          <span class="screen-sub" id="players-count-lbl">${savedNames.length} / 30</span>
         </div>
 
-        <div style="display:flex;flex-direction:column;gap:8px;max-height:290px;overflow-y:auto;">
-          ${savedNames
-            .map(
-              (n, idx) => `
-            <div class="rank-row" style="margin:0;padding:10px 14px;">
-              <div style="display:flex;align-items:center;gap:10px;">
-                <span class="badge" style="background:var(--amber-soft);color:var(--amber);">${idx + 1}</span>
-                <span>${esc(n)}</span>
-              </div>
-              <button class="icon-btn" data-rm-player="${idx}" style="width:32px;height:32px;background:transparent;border:none;color:var(--red);cursor:pointer;">${UI_ICONS.close}</button>
-            </div>`
-            )
-            .join('')}
-        </div>
+        <div id="players-list-box" style="display:flex;flex-direction:column;gap:8px;max-height:290px;overflow-y:auto;"></div>
       </div>
 
       <div class="grid-2" style="margin-top:auto;">
@@ -332,10 +321,100 @@ function renderSetup() {
 
     bindTopBar();
     const inputEl = document.getElementById('new-player-name');
-    const addFn = () => {
+    const listBox = document.getElementById('players-list-box');
+    const countLbl = document.getElementById('players-count-lbl');
+    const nextBtn = document.getElementById('btn-to-roles');
+
+    const refreshPlayersList = () => {
+      G.playerCount = savedNames.length;
+      countLbl.textContent = `${savedNames.length} / 30`;
+      nextBtn.disabled = !(savedNames.length >= 5 && savedNames.length <= 30);
+      listBox.innerHTML = savedNames
+        .map(
+          (n, idx) => `
+          <div class="rank-row" style="margin:0;padding:9px 12px;">
+            <div style="display:flex;align-items:center;gap:8px;flex:1;min-width:0;">
+              <span class="badge" style="background:var(--amber-soft);color:var(--amber);">${idx + 1}</span>
+              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(n)}</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:4px;">
+              <button class="step-btn" data-mv-up="${idx}" ${idx === 0 ? 'disabled style="opacity:0.3;"' : ''} aria-label="Up">${UI_ICONS.up}</button>
+              <button class="step-btn" data-mv-dn="${idx}" ${idx === savedNames.length - 1 ? 'disabled style="opacity:0.3;"' : ''} aria-label="Down">${UI_ICONS.down}</button>
+              <button class="step-btn" data-ed-player="${idx}" aria-label="Edit">${UI_ICONS.edit}</button>
+              <button class="step-btn" data-rm-player="${idx}" style="color:var(--red);" aria-label="Remove">${UI_ICONS.close}</button>
+            </div>
+          </div>`
+        )
+        .join('');
+
+      listBox.querySelectorAll('[data-mv-up]').forEach((b) => {
+        b.onclick = () => {
+          const i = Number(b.dataset.mvUp);
+          if (i > 0) {
+            [savedNames[i - 1], savedNames[i]] = [savedNames[i], savedNames[i - 1]];
+            saveSettings();
+            SND.tap();
+            refreshPlayersList();
+          }
+        };
+      });
+      listBox.querySelectorAll('[data-mv-dn]').forEach((b) => {
+        b.onclick = () => {
+          const i = Number(b.dataset.mvDn);
+          if (i < savedNames.length - 1) {
+            [savedNames[i + 1], savedNames[i]] = [savedNames[i], savedNames[i + 1]];
+            saveSettings();
+            SND.tap();
+            refreshPlayersList();
+          }
+        };
+      });
+      listBox.querySelectorAll('[data-ed-player]').forEach((b) => {
+        b.onclick = () => {
+          const i = Number(b.dataset.edPlayer);
+          showModal(`
+            <h3 style="margin-top:0;">تعديل اسم اللاعب</h3>
+            <input class="player-input" id="m-edit-pname" value="${esc(savedNames[i])}" style="margin-bottom:14px;" />
+            <div class="grid-2">
+              <button class="btn btn-amber" id="m-edit-save">حفظ</button>
+              <button class="btn btn-secondary" id="m-edit-cancel">إلغاء</button>
+            </div>
+          `);
+          const edIn = document.getElementById('m-edit-pname');
+          edIn.focus();
+          document.getElementById('m-edit-save').onclick = () => {
+            const v = edIn.value.trim();
+            if (v.length >= 2) {
+              savedNames[i] = v;
+              saveSettings();
+              closeModal();
+              refreshPlayersList();
+            } else {
+              showToast('اكتب اسماً من حرفين على الأقل');
+            }
+          };
+          document.getElementById('m-edit-cancel').onclick = closeModal;
+        };
+      });
+      listBox.querySelectorAll('[data-rm-player]').forEach((b) => {
+        b.onclick = () => {
+          savedNames.splice(Number(b.dataset.rmPlayer), 1);
+          saveSettings();
+          SND.tap();
+          refreshPlayersList();
+        };
+      });
+    };
+
+    refreshPlayersList();
+    setTimeout(() => inputEl.focus(), 50);
+
+    const addFn = (e) => {
+      if (e) e.preventDefault();
       const val = inputEl.value.trim();
       if (val.length < 2) {
         showToast('اكتب اسماً من حرفين على الأقل');
+        inputEl.focus();
         return;
       }
       if (savedNames.length >= 30) {
@@ -343,23 +422,22 @@ function renderSetup() {
         return;
       }
       savedNames.push(val);
+      inputEl.value = '';
       saveSettings();
       SND.tap();
-      renderSetup();
+      refreshPlayersList();
+      listBox.scrollTop = listBox.scrollHeight;
+      inputEl.focus();
     };
-    document.getElementById('btn-add-player').onclick = addFn;
+
+    const addBtn = document.getElementById('btn-add-player');
+    addBtn.onmousedown = (e) => e.preventDefault(); // Keep keyboard open on mobile!
+    addBtn.onclick = addFn;
     inputEl.onkeydown = (e) => {
-      if (e.key === 'Enter') addFn();
+      if (e.key === 'Enter') addFn(e);
     };
-    el.querySelectorAll('[data-rm-player]').forEach((btn) => {
-      btn.onclick = () => {
-        savedNames.splice(Number(btn.dataset.rmPlayer), 1);
-        saveSettings();
-        SND.tap();
-        renderSetup();
-      };
-    });
-    document.getElementById('btn-to-roles').onclick = () => {
+
+    nextBtn.onclick = () => {
       SND.tap();
       setupStep = 'roles';
       renderSetup();
