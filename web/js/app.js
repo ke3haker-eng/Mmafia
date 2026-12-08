@@ -11,10 +11,12 @@ import {
   resolveNight,
   transferMafiaRole,
   applyLovers,
-  checkWin
+  checkWin,
+  computeVoteTally,
+  resolveExecutionVotes
 } from './engine.js';
 
-const LS_KEY = 'mafia_v13_settings';
+const LS_KEY = 'mafia_v15_settings';
 let G = createInitialGame();
 let savedNames = ['خالد', 'أحمد', 'سارة', 'محمد', 'فاطمة', 'عمر', 'ياسر', 'ليلى'];
 let theme = 'dark';
@@ -25,6 +27,8 @@ let currentScreen = 's-welcome';
 let setupStep = 'players'; // 'players' | 'roles'
 let witchMode = 'revive';
 let dayAnnouncements = [];
+let activeVoterIdx = null;
+let dayTieMessage = null;
 
 function applyThemeAndWake() {
   document.documentElement.setAttribute('data-theme', theme);
@@ -33,27 +37,36 @@ function applyThemeAndWake() {
   }
 }
 
-function playTone(freq, dur = 0.12, type = 'sine', vol = 0.12) {
-  if (!soundEnabled || typeof window === 'undefined') return;
+function getAudioCtx() {
+  if (!soundEnabled || typeof window === 'undefined') return null;
   try {
     if (!audioCtx) {
       const Ctx = window.AudioContext || window.webkitAudioContext;
       if (Ctx) audioCtx = new Ctx();
     }
-    if (!audioCtx) return;
-    if (audioCtx.state === 'suspended') audioCtx.resume();
-    const osc = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+    return audioCtx;
+  } catch {
+    return null;
+  }
+}
+
+function playTone(freq, dur = 0.12, type = 'sine', vol = 0.12) {
+  const ctx = getAudioCtx();
+  if (!ctx) return;
+  try {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
     osc.type = type;
     osc.frequency.value = freq;
-    gain.gain.setValueAtTime(vol, audioCtx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+    gain.gain.setValueAtTime(vol, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
     osc.connect(gain);
-    gain.connect(audioCtx.destination);
+    gain.connect(ctx.destination);
     osc.start();
-    osc.stop(audioCtx.currentTime + dur);
+    osc.stop(ctx.currentTime + dur);
   } catch {
-    // ignore audio errors
+    // ignore
   }
 }
 
@@ -64,8 +77,53 @@ const SND = {
   win: () => {
     playTone(523, 0.14, 'triangle', 0.12);
     setTimeout(() => playTone(659, 0.18, 'triangle', 0.12), 140);
+  },
+  splashMystery: () => {
+    const ctx = getAudioCtx();
+    if (!ctx) return;
+    try {
+      const now = ctx.currentTime;
+      const bass = ctx.createOscillator();
+      const bGain = ctx.createGain();
+      bass.type = 'sine';
+      bass.frequency.setValueAtTime(68, now);
+      bass.frequency.exponentialRampToValueAtTime(94, now + 1.5);
+      bGain.gain.setValueAtTime(0.001, now);
+      bGain.gain.linearRampToValueAtTime(0.14, now + 0.35);
+      bGain.gain.exponentialRampToValueAtTime(0.001, now + 1.8);
+      bass.connect(bGain);
+      bGain.connect(ctx.destination);
+      bass.start(now);
+      bass.stop(now + 1.85);
+
+      // Soft blink pulse synced at ~0.62s and ~1.25s
+      [0.62, 1.25].forEach((offset) => {
+        const p = ctx.createOscillator();
+        const pg = ctx.createGain();
+        p.type = 'triangle';
+        p.frequency.setValueAtTime(240, now + offset);
+        p.frequency.exponentialRampToValueAtTime(110, now + offset + 0.14);
+        pg.gain.setValueAtTime(0.07, now + offset);
+        pg.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.15);
+        p.connect(pg);
+        pg.connect(ctx.destination);
+        p.start(now + offset);
+        p.stop(now + offset + 0.16);
+      });
+    } catch {
+      // ignore
+    }
   }
 };
+
+function roleAnimClass(roleKey) {
+  if (roleKey === 'doctor') return 'anim-doctor-plus';
+  if (roleKey === 'mafia' || roleKey === 'sniper' || roleKey === 'bossMafia') return 'anim-mafia-aim';
+  if (roleKey === 'silencer') return 'anim-silencer-waves';
+  if (roleKey === 'guard' || roleKey === 'lawyer') return 'anim-guard-glow';
+  if (roleKey === 'witch') return 'anim-witch-bubbles';
+  return '';
+}
 
 function esc(str) {
   return String(str ?? '')
@@ -109,6 +167,7 @@ function saveSettings() {
         playerCount: savedNames.length,
         names: savedNames,
         roles: G.roles,
+        mayorVoteWeight: G.mayorVoteWeight,
         theme,
         soundEnabled,
         keepScreenOn
@@ -126,6 +185,7 @@ function loadSettings() {
     const s = JSON.parse(raw);
     if (Array.isArray(s.names) && s.names.length >= 3) savedNames = s.names;
     if (s.roles) Object.assign(G.roles, s.roles);
+    if (s.mayorVoteWeight) G.mayorVoteWeight = Math.max(2, Math.min(5, Number(s.mayorVoteWeight)));
     if (s.theme === 'light' || s.theme === 'dark') theme = s.theme;
     if (typeof s.soundEnabled === 'boolean') soundEnabled = s.soundEnabled;
     if (typeof s.keepScreenOn === 'boolean') keepScreenOn = s.keepScreenOn;
@@ -164,7 +224,7 @@ function bindTopBar(onHomeAction = null) {
   });
 }
 
-/* ── SETTINGS MODAL (matching reference screenshot) ── */
+/* ── SETTINGS MODAL ── */
 function openSettingsModal() {
   showModal(`
     <div style="display:flex;justify-content:flex-end;">
@@ -239,7 +299,7 @@ function openSettingsModal() {
   };
 }
 
-/* ── WELCOME (matching reference home screen) ── */
+/* ── WELCOME ── */
 function renderWelcome() {
   const el = document.getElementById('s-welcome');
   el.innerHTML = `
@@ -283,7 +343,7 @@ function renderWelcome() {
   };
 }
 
-/* ── SETUP: STEP 1 (PLAYERS) & STEP 2 (ROLES) ── */
+/* ── SETUP: PLAYERS (SMOOTH FLOATING GHOST DRAG-AND-DROP) & ROLES ── */
 function renderSetup() {
   const el = document.getElementById('s-setup');
   G.playerCount = savedNames.length;
@@ -306,7 +366,7 @@ function renderSetup() {
         </div>
 
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-          <span style="font-weight:700;font-size:0.88rem;">اللاعبون (يمكنك التعديل وإعادة الترتيب)</span>
+          <span style="font-weight:700;font-size:0.86rem;">اللاعبون (اسحب للترتيب)</span>
           <span class="screen-sub" id="players-count-lbl">${savedNames.length} / 30</span>
         </div>
 
@@ -346,26 +406,45 @@ function renderSetup() {
         )
         .join('');
 
-      // Smooth pointer drag-and-drop (via grip immediately OR long-press on row)
+      // Smooth Floating Ghost Drag-and-Drop (zero clipping / zero jump)
       listBox.querySelectorAll('.player-drag-row').forEach((row) => {
         let dragActive = false;
         let holdTimer = null;
         let startY = 0;
+        let offsetY = 0;
+        let ghost = null;
+        let placeholder = null;
         let currentIdx = Number(row.dataset.rowIdx);
 
-        const startDrag = (clientY) => {
+        const beginDrag = (clientY) => {
           dragActive = true;
+          const rect = row.getBoundingClientRect();
           startY = clientY;
-          row.classList.add('dragging');
-          if (navigator.vibrate) navigator.vibrate(15);
+          offsetY = clientY - rect.top;
+
+          placeholder = document.createElement('div');
+          placeholder.className = 'player-drag-placeholder';
+          placeholder.style.height = `${rect.height}px`;
+
+          ghost = row.cloneNode(true);
+          ghost.className = 'player-drag-row player-drag-ghost';
+          ghost.style.width = `${rect.width}px`;
+          ghost.style.left = `${rect.left}px`;
+          ghost.style.top = `${rect.top}px`;
+          document.body.appendChild(ghost);
+
+          row.parentNode.replaceChild(placeholder, row);
+          if (navigator.vibrate) navigator.vibrate(14);
         };
 
-        const endDrag = () => {
+        const finishDrag = () => {
           clearTimeout(holdTimer);
           if (!dragActive) return;
           dragActive = false;
-          row.classList.remove('dragging');
-          row.style.transform = '';
+          if (ghost) ghost.remove();
+          if (placeholder) placeholder.remove();
+          ghost = null;
+          placeholder = null;
           saveSettings();
           refreshPlayersList();
         };
@@ -374,14 +453,15 @@ function renderSetup() {
           if (e.target.closest('button')) return;
           const isGrip = Boolean(e.target.closest('[data-drag-grip]'));
           const y0 = e.clientY;
+          startY = y0;
           if (isGrip) {
             e.preventDefault();
-            row.setPointerCapture(e.pointerId);
-            startDrag(y0);
+            try { row.setPointerCapture(e.pointerId); } catch {}
+            beginDrag(y0);
           } else {
             holdTimer = setTimeout(() => {
               try { row.setPointerCapture(e.pointerId); } catch {}
-              startDrag(y0);
+              beginDrag(y0);
             }, 160);
           }
         });
@@ -393,34 +473,35 @@ function renderSetup() {
           }
           e.preventDefault();
           const dy = e.clientY - startY;
-          row.style.transform = `translateY(${dy}px) scale(1.03)`;
+          ghost.style.transform = `translate3d(0, ${dy}px, 0) scale(1.02)`;
 
-          const rows = [...listBox.querySelectorAll('.player-drag-row')];
-          const rowHeight = row.getBoundingClientRect().height + 8;
-          const shift = Math.round(dy / rowHeight);
-          const targetIdx = Math.max(0, Math.min(savedNames.length - 1, currentIdx + shift));
+          // Gentle auto-scroll when near top/bottom of listBox
+          const lbRect = listBox.getBoundingClientRect();
+          if (e.clientY < lbRect.top + 32) listBox.scrollTop -= 8;
+          else if (e.clientY > lbRect.bottom - 32) listBox.scrollTop += 8;
+
+          // Find target index by midpoint comparison
+          const siblings = [...listBox.children].filter((c) => c !== placeholder);
+          let targetIdx = siblings.length;
+          for (let i = 0; i < siblings.length; i++) {
+            const r = siblings[i].getBoundingClientRect();
+            if (e.clientY < r.top + r.height / 2) {
+              targetIdx = i;
+              break;
+            }
+          }
           if (targetIdx !== currentIdx) {
             const [moved] = savedNames.splice(currentIdx, 1);
             savedNames.splice(targetIdx, 0, moved);
             currentIdx = targetIdx;
-            startY = e.clientY;
-            row.style.transform = 'scale(1.03)';
+            if (targetIdx >= siblings.length) listBox.appendChild(placeholder);
+            else listBox.insertBefore(placeholder, siblings[targetIdx]);
             SND.tap();
-            // Update row numbers & order visually without losing drag
-            const parent = row.parentNode;
-            const refNode = rows[targetIdx];
-            if (shift > 0) parent.insertBefore(row, refNode.nextSibling);
-            else parent.insertBefore(row, refNode);
-            [...listBox.querySelectorAll('.player-drag-row')].forEach((rEl, newI) => {
-              rEl.dataset.rowIdx = String(newI);
-              const badge = rEl.querySelector('.badge');
-              if (badge) badge.textContent = String(newI + 1);
-            });
           }
         });
 
-        row.addEventListener('pointerup', endDrag);
-        row.addEventListener('pointercancel', endDrag);
+        row.addEventListener('pointerup', finishDrag);
+        row.addEventListener('pointercancel', finishDrag);
       });
 
       listBox.querySelectorAll('[data-ed-player]').forEach((b) => {
@@ -485,7 +566,7 @@ function renderSetup() {
     };
 
     const addBtn = document.getElementById('btn-add-player');
-    addBtn.onmousedown = (e) => e.preventDefault(); // Keep keyboard open on mobile!
+    addBtn.onmousedown = (e) => e.preventDefault();
     addBtn.onclick = addFn;
     inputEl.onkeydown = (e) => {
       if (e.key === 'Enter') addFn(e);
@@ -503,7 +584,7 @@ function renderSetup() {
     return;
   }
 
-  // Step 2: Role Selection
+  // Step 2: Role Selection + Mayor Vote Weight
   const val = validateSetup(G.playerCount, G.roles);
   const renderRoleList = (keys, teamCls) =>
     keys
@@ -537,6 +618,21 @@ function renderSetup() {
       ${renderRoleList(MAFIA_ROLES, 'team-mafia')}
       <div style="font-weight:800;color:var(--green);margin:14px 0 8px;">فريق المدنيين</div>
       ${renderRoleList(CIV_ROLES, 'team-civ')}
+      ${
+        (G.roles.mayor || 0) > 0
+          ? `<div class="setting-row" style="margin:8px 0;">
+               <div>
+                 <div style="font-weight:800;font-size:0.88rem;">أصوات العمدة بعد الكشف</div>
+                 <div class="screen-sub" style="font-size:0.75rem;">صوته يساوي 1 حتى يكشف نفسه نهاراً</div>
+               </div>
+               <div style="display:flex;align-items:center;gap:8px;">
+                 <button class="step-btn" id="btn-mayor-w-dec">-</button>
+                 <strong style="min-width:20px;text-align:center;color:var(--amber);">${G.mayorVoteWeight}</strong>
+                 <button class="step-btn" id="btn-mayor-w-inc">+</button>
+               </div>
+             </div>`
+          : ''
+      }
       <div style="font-weight:800;color:var(--amber);margin:14px 0 8px;">المستقلون</div>
       ${renderRoleList(IND_ROLES, 'team-ind')}
       <div class="badge ${val.ok ? 'badge-ok' : 'badge-danger'}" style="display:block;text-align:center;padding:9px;margin-top:10px;">
@@ -551,7 +647,7 @@ function renderSetup() {
   `;
 
   bindTopBar();
-  el.querySelectorAll('.step-btn').forEach((btn) => {
+  el.querySelectorAll('.step-btn[data-role]').forEach((btn) => {
     btn.onclick = () => {
       const k = btn.dataset.role;
       const d = Number(btn.dataset.delta);
@@ -560,6 +656,16 @@ function renderSetup() {
       saveSettings();
       renderSetup();
     };
+  });
+  document.getElementById('btn-mayor-w-dec')?.addEventListener('click', () => {
+    G.mayorVoteWeight = Math.max(2, (G.mayorVoteWeight || 2) - 1);
+    saveSettings();
+    renderSetup();
+  });
+  document.getElementById('btn-mayor-w-inc')?.addEventListener('click', () => {
+    G.mayorVoteWeight = Math.min(5, (G.mayorVoteWeight || 2) + 1);
+    saveSettings();
+    renderSetup();
   });
   document.getElementById('btn-back-players').onclick = () => {
     setupStep = 'players';
@@ -578,7 +684,7 @@ function renderSetup() {
   };
 }
 
-/* ── REVEAL (matching reference "أعط الهاتف إلى..." + "أنا ...") ── */
+/* ── REVEAL (with silent SVG eye blink & role animations) ── */
 function renderReveal() {
   const el = document.getElementById('s-reveal');
   const p = G.players[G.revealIndex];
@@ -594,7 +700,7 @@ function renderReveal() {
     <div class="card" style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:28px 20px;">
       ${
         !G.cardShown
-          ? `<div class="hero-icon-box">${UI_ICONS.eye}</div>
+          ? `<div class="role-anim-stage anim-eye-idle"><div class="hero-icon-box" style="margin:0;">${UI_ICONS.eye}</div></div>
              <div style="font-size:1.35rem;font-weight:800;margin-bottom:4px;">أعطِ الهاتف إلى</div>
              <div style="font-size:2.1rem;font-weight:900;color:var(--amber);margin-bottom:10px;">${esc(p.name)}</div>
              <div class="warn-box" style="width:100%;">
@@ -604,8 +710,8 @@ function renderReveal() {
              <button class="btn btn-amber" id="btn-i-am" style="width:auto;min-width:200px;margin-top:8px;">
                ${UI_ICONS.user} أنا ${esc(p.name)}
              </button>`
-          : `<span class="badge" style="margin-bottom:16px;">المافيا • ${r.team}</span>
-             <div class="hero-icon-box">${ROLE_ICONS[p.role] || UI_ICONS.user}</div>
+          : `<span class="badge" style="margin-bottom:12px;">المافيا • ${r.team}</span>
+             <div class="role-anim-stage ${roleAnimClass(p.role)}"><div class="hero-icon-box" style="margin:0;">${ROLE_ICONS[p.role] || UI_ICONS.user}</div></div>
              <div class="screen-sub">دورك في هذه الجولة</div>
              <div style="font-size:2rem;font-weight:900;color:var(--amber);margin:6px 0 12px;">${r.pCard.n}</div>
              <div class="card" style="background:var(--surface2);width:100%;margin-bottom:14px;">
@@ -650,7 +756,7 @@ function renderNight() {
     return `
       <div class="card">
         <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
-          <div class="role-icon-box team-ind">${ROLE_ICONS[roleKey] || UI_ICONS.moon}</div>
+          <div class="role-icon-box team-ind ${roleAnimClass(roleKey)}">${ROLE_ICONS[roleKey] || UI_ICONS.moon}</div>
           <div style="flex:1;">
             <div style="font-weight:800;">${title} ${optional ? '<span class="badge">اختياري</span>' : ''}</div>
             <div class="screen-sub">${sub}</div>
@@ -670,7 +776,7 @@ function renderNight() {
 
   let cardsHtml = '';
   if (alive.some((p) => MAFIA_ROLES.includes(p.role))) cardsHtml += actionCard('mafia', 'المافيا تختار ضحيتها', 'حددوا الهدف بصمت', 'mafiaKill', alive);
-  if (hasAlive('silencer')) cardsHtml += actionCard('silencer', 'المُسكِّت يختار ضحيته', 'يُمنع من الكلام والتصويت غداً', 'silencerTarget', alive, true);
+  if (hasAlive('silencer')) cardsHtml += actionCard('silencer', 'المُسكِّت يختار ضحيته', 'يُمنع من الكلام اليوم', 'silencerTarget', alive, true);
   if (!G.nightActions.lawyerUsed && hasAlive('lawyer')) cardsHtml += actionCard('lawyer', 'محامي المافيا', 'حماية من الإعدام لمرة واحدة', 'lawyerProtect', alive, true);
   if (hasAlive('doctor')) cardsHtml += actionCard('doctor', 'الطبيب ينقذ شخصاً', 'يمكنك حماية نفسك أو غيرك', 'doctorSave', alive, true);
   if (hasAlive('detective')) cardsHtml += actionCard('detective', 'المحقق يحقق', 'كشف هوية لاعب', 'detectiveCheck', alive, true);
@@ -683,7 +789,7 @@ function renderNight() {
     cardsHtml += `
       <div class="card">
         <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
-          <div class="role-icon-box team-civ">${ROLE_ICONS.witch}</div>
+          <div class="role-icon-box team-civ anim-witch-bubbles">${ROLE_ICONS.witch}</div>
           <div><div style="font-weight:800;">الساحرة <span class="badge">اختياري</span></div><div class="screen-sub">جرعة واحدة لكل نوع</div></div>
         </div>
         <div class="grid-2" style="margin-bottom:10px;">
@@ -760,25 +866,29 @@ function renderNight() {
       showGameOver(win.winner, win.player, win.lovers);
       return;
     }
-    G.votes = {};
-    G.votedFor = null;
+    G.votesByVoter = {};
+    dayTieMessage = null;
+    const firstAliveIdx = G.players.findIndex((p) => p.alive);
+    activeVoterIdx = firstAliveIdx >= 0 ? firstAliveIdx : null;
     goTo('s-day');
     renderDay();
   };
 }
 
-/* ── DAY & VOTE (2-column pill grid matching reference) ── */
+/* ── DAY & INTERACTIVE MULTI-VOTER SYSTEM + MAYOR REVEAL + TIE HANDLING ── */
 function renderDay() {
   const el = document.getElementById('s-day');
-  const alive = G.players.filter((p) => p.alive);
-  const mayorAlive = alive.some((p) => p.role === 'mayor');
+  const aliveIndices = G.players.map((p, i) => (p.alive ? i : -1)).filter((i) => i >= 0);
+  const mayorAlive = aliveIndices.some((i) => G.players[i].role === 'mayor');
+  const { counts, votersFor } = computeVoteTally(G);
+  const maxVoteCount = Math.max(0, ...aliveIndices.map((i) => counts[i] || 0));
 
   el.innerHTML = `
     ${topBarHtml(true)}
     <div style="text-align:center;margin-bottom:14px;">
       <div class="hero-icon-box">${UI_ICONS.sun}</div>
       <h2 class="screen-title">النهار — الجولة <span style="color:var(--amber);">${G.round}</span></h2>
-      <div class="screen-sub">ناقشوا الأحداث وصوّتوا على المشتبه به</div>
+      <div class="screen-sub">ناقشوا الأحداث ثم صوّتوا بالترتيب</div>
     </div>
 
     ${dayAnnouncements
@@ -794,21 +904,68 @@ function renderDay() {
       )
       .join('')}
 
+    ${
+      mayorAlive && !G.mayorRevealed
+        ? `<div class="card" style="border-color:var(--amber-border);background:var(--amber-soft);display:flex;align-items:center;justify-content:space-between;gap:10px;">
+             <div>
+               <div style="font-weight:800;font-size:0.9rem;color:var(--amber);">صلاحية العمدة (سري)</div>
+               <div class="screen-sub">صوته حالياً = 1 حتى يكشف نفسه</div>
+             </div>
+             <button class="btn btn-amber" id="btn-reveal-mayor" style="width:auto;padding:10px 14px;font-size:0.84rem;">كشف العمدة (+${G.mayorVoteWeight})</button>
+           </div>`
+        : mayorAlive && G.mayorRevealed
+        ? `<div class="badge badge-ok" style="display:block;text-align:center;padding:8px;margin-bottom:12px;">العمدة مكشوف رسمياً: صوته يُحسب بـ ${G.mayorVoteWeight} أصوات</div>`
+        : ''
+    }
+
+    ${
+      dayTieMessage
+        ? `<div class="warn-box" style="margin-top:0;">
+             <div class="warn-icon-pill">${UI_ICONS.alert}</div>
+             <div>${dayTieMessage}</div>
+           </div>`
+        : ''
+    }
+
     <div class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-        <span style="font-weight:800;">التصويت على الإعدام</span>
-        ${mayorAlive ? '<span class="badge badge-warn">العمدة حي (صوته = 2)</span>' : ''}
+      <div style="font-weight:800;margin-bottom:6px;">1. اختر المصوّت (بالترتيب — ويمكن تعديل أي صوت):</div>
+      <div class="voter-bar">
+        ${aliveIndices
+          .map((vIdx) => {
+            const vp = G.players[vIdx];
+            const isAct = activeVoterIdx === vIdx;
+            const hasV = G.votesByVoter[vIdx] !== undefined;
+            const isSilenced = G.silencedPlayer === vIdx;
+            return `
+            <div class="voter-chip ${isAct ? 'active-voter' : ''} ${hasV ? 'has-voted' : ''}" data-voter-idx="${vIdx}">
+              <span>${esc(vp.name)}</span>
+              ${isSilenced ? '<span class="badge badge-warn">مُسكَّت</span>' : ''}
+              ${hasV ? UI_ICONS.check : ''}
+            </div>`;
+          })
+          .join('')}
+      </div>
+
+      <div style="font-weight:800;margin-bottom:8px;">
+        2. يصوّت <span style="color:var(--amber);">${activeVoterIdx !== null ? esc(G.players[activeVoterIdx]?.name) : '—'}</span> ضد:
       </div>
       <div class="grid-2">
-        ${alive
-          .map((p) => {
-            const pi = G.players.indexOf(p);
-            const isSilenced = G.silencedPlayer === pi;
-            const isProt = G.lawyerProtectedThisRound === pi;
-            return `<div class="pill-option ${G.votedFor === pi ? 'selected' : ''}" data-vote-idx="${pi}">
-              <span>${esc(p.name)}</span>
-              ${isSilenced ? '<span class="badge badge-warn">مُسكَّت</span>' : ''}
-              ${isProt ? '<span class="badge badge-ok">محمي</span>' : ''}
+        ${aliveIndices
+          .map((tIdx) => {
+            const tp = G.players[tIdx];
+            const cnt = counts[tIdx] || 0;
+            const isLeading = maxVoteCount > 0 && cnt === maxVoteCount;
+            const isMyChoice = activeVoterIdx !== null && G.votesByVoter[activeVoterIdx] === tIdx;
+            const voterNames = (votersFor[tIdx] || [])
+              .map((v) => (v.weight > 1 ? `${v.name} (×${v.weight})` : v.name))
+              .join('، ');
+            return `
+            <div class="suspect-card ${isLeading ? 'leading' : ''} ${isMyChoice ? 'selected-target' : ''}" data-target-idx="${tIdx}">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <strong>${esc(tp.name)}</strong>
+                <span class="badge ${isLeading ? 'badge-danger' : ''}">${cnt}</span>
+              </div>
+              ${voterNames ? `<div class="screen-sub" style="font-size:0.72rem;margin-top:4px;">${esc(voterNames)}</div>` : ''}
             </div>`;
           })
           .join('')}
@@ -820,12 +977,35 @@ function renderDay() {
   `;
 
   bindTopBar(() => confirmEndGame());
-  el.querySelectorAll('.pill-option[data-vote-idx]').forEach((pill) => {
-    pill.onclick = () => {
-      const idx = Number(pill.dataset.voteIdx);
-      G.votes = {};
-      G.votedFor = idx;
-      G.votes[idx] = 1;
+
+  document.getElementById('btn-reveal-mayor')?.addEventListener('click', () => {
+    G.mayorRevealed = true;
+    SND.reveal();
+    showToast(`تم كشف العمدة! صوته الآن يساوي ${G.mayorVoteWeight}`);
+    renderDay();
+  });
+
+  el.querySelectorAll('.voter-chip').forEach((chip) => {
+    chip.onclick = () => {
+      activeVoterIdx = Number(chip.dataset.voterIdx);
+      SND.tap();
+      renderDay();
+    };
+  });
+
+  el.querySelectorAll('.suspect-card').forEach((card) => {
+    card.onclick = () => {
+      if (activeVoterIdx === null) return;
+      const targetIdx = Number(card.dataset.targetIdx);
+      if (G.votesByVoter[activeVoterIdx] === targetIdx) {
+        delete G.votesByVoter[activeVoterIdx];
+      } else {
+        G.votesByVoter[activeVoterIdx] = targetIdx;
+        // Auto-advance to next unvoted alive player for speed
+        const nextUnvoted = aliveIndices.find((i) => i !== activeVoterIdx && G.votesByVoter[i] === undefined);
+        if (nextUnvoted !== undefined) activeVoterIdx = nextUnvoted;
+      }
+      dayTieMessage = null;
       SND.tap();
       renderDay();
     };
@@ -839,19 +1019,23 @@ function renderDay() {
   };
 
   document.getElementById('btn-exec-vote').onclick = () => {
-    if (G.votedFor === null) {
-      showToast('اختر لاعباً للإعدام أولاً');
+    const res = resolveExecutionVotes(G);
+    if (res.status === 'none') {
+      showToast('لم يُسجّل أي صوت بعد');
       return;
     }
-    const pi = G.votedFor;
+    if (res.status === 'tie') {
+      const tiedNames = res.leaders.map((i) => esc(G.players[i].name)).join(' و ');
+      dayTieMessage = `تعادل في الأصوات (${res.maxVotes} صوت) بين <strong>${tiedNames}</strong>! اطلب منهم التبرير — يمكن للجميع تعديل تصويتهم الآن، أو اضغط تخطي التصويت يدوياً.`;
+      renderDay();
+      return;
+    }
+
+    const pi = res.targetIdx;
     const target = G.players[pi];
 
     if (G.lawyerProtectedThisRound === pi) {
-      showToast('محامي المافيا حمى هذا اللاعب من الإعدام');
-      G.lawyerProtectedThisRound = null;
-      G.round++;
-      goTo('s-night');
-      renderNight();
+      showExecutionReport(target, { savedByLawyer: true, extraNotes: ['حمى محامي المافيا هذا اللاعب من الإعدام!'] });
       return;
     }
 
@@ -859,7 +1043,7 @@ function renderDay() {
     if (judgeAlive && !G.judgeUsed) {
       showModal(`
         <h3 style="margin-top:0;">تدخل القاضي</h3>
-        <p style="color:var(--text2);">القاضي يملك حق تأجيل إعدام <strong>${esc(target.name)}</strong> لمرة واحدة. هل يستخدمه؟</p>
+        <p style="color:var(--text2);">حصل <strong>${esc(target.name)}</strong> على أعلى الأصوات. القاضي يملك حق تأجيل الإعدام لمرة واحدة. هل يستخدمه؟</p>
         <div class="grid-2" style="margin-top:16px;">
           <button class="btn btn-amber" id="m-judge-yes">تأجيل الإعدام</button>
           <button class="btn btn-secondary" id="m-judge-no">تنفيذ الإعدام</button>
@@ -868,10 +1052,7 @@ function renderDay() {
       document.getElementById('m-judge-yes').onclick = () => {
         closeModal();
         G.judgeUsed = true;
-        G.lawyerProtectedThisRound = null;
-        G.round++;
-        goTo('s-night');
-        renderNight();
+        showExecutionReport(target, { delayedByJudge: true, extraNotes: ['استخدم القاضي صلاحيته وأجّل الإعدام لهذه الجولة!'] });
       };
       document.getElementById('m-judge-no').onclick = () => {
         closeModal();
@@ -893,6 +1074,7 @@ function performExecution(target) {
     return;
   }
 
+  const extraNotes = [];
   if (target.role === 'avenger' && !G.avengerUsed) {
     G.avengerUsed = true;
     const alive = G.players.filter((p) => p.alive);
@@ -908,37 +1090,96 @@ function performExecution(target) {
       b.onclick = () => {
         const vic = G.players[Number(b.dataset.idx)];
         vic.alive = false;
-        if (MAFIA_ROLES.includes(vic.role)) transferMafiaRole(G, vic);
-        applyLovers(G, vic, dayAnnouncements);
+        extraNotes.push(`أخذ المنتقم معه <strong>${esc(vic.name)}</strong> (${ROLES[vic.role]?.name}).`);
+        if (MAFIA_ROLES.includes(vic.role)) {
+          const inh = transferMafiaRole(G, vic);
+          if (inh) extraNotes.push(`للمنسّق: انتقلت صلاحية المافيا سراً إلى <strong>${esc(inh.name)}</strong>.`);
+        }
+        const lvAnns = [];
+        applyLovers(G, vic, lvAnns);
+        lvAnns.forEach((a) => extraNotes.push(a.text));
         closeModal();
-        finishExecution(target);
+        finalizeExecutionReport(target, extraNotes);
       };
     });
     document.getElementById('av-none').onclick = () => {
       closeModal();
-      finishExecution(target);
+      finalizeExecutionReport(target, extraNotes);
     };
     return;
   }
 
-  finishExecution(target);
+  finalizeExecutionReport(target, extraNotes);
 }
 
-function finishExecution(target) {
-  if (MAFIA_ROLES.includes(target.role)) transferMafiaRole(G, target);
-  applyLovers(G, target, []);
-  const win = checkWin(G);
-  if (win) {
-    showGameOver(win.winner, win.player, win.lovers);
-    return;
+function finalizeExecutionReport(target, extraNotes) {
+  if (MAFIA_ROLES.includes(target.role)) {
+    const inh = transferMafiaRole(G, target);
+    if (inh) extraNotes.push(`للمنسّق فقط: انتقلت صلاحية <strong>${ROLES[target.role]?.name}</strong> سراً إلى <strong>${esc(inh.name)}</strong>.`);
   }
-  G.lawyerProtectedThisRound = null;
-  G.round++;
-  goTo('s-night');
-  renderNight();
+  const lvAnns = [];
+  applyLovers(G, target, lvAnns);
+  lvAnns.forEach((a) => extraNotes.push(a.text));
+  showExecutionReport(target, { extraNotes });
 }
 
-/* ── GAME OVER (matching reference Trophy + Highlighted Leaderboard + 2x2 Grid) ── */
+/* ── INTERACTIVE EXECUTION REPORT CARD BEFORE NIGHT ── */
+function showExecutionReport(target, opts = {}) {
+  const el = document.getElementById('s-day');
+  const r = ROLES[target.role];
+  const isMafia = MAFIA_ROLES.includes(target.role);
+  const teamBadgeCls = isMafia ? 'badge-danger' : r.team === 'مدنيون' ? 'badge-ok' : 'badge-warn';
+  const notes = opts.extraNotes || [];
+  const win = checkWin(G);
+
+  const headline = opts.savedByLawyer
+    ? 'تدخّل محامي المافيا!'
+    : opts.delayedByJudge
+    ? 'أجّل القاضي الإعدام!'
+    : 'صدر حكم الإعدام!';
+
+  el.innerHTML = `
+    ${topBarHtml(true)}
+    <div class="card" style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:28px 20px;">
+      <div class="role-anim-stage ${roleAnimClass(target.role)}">
+        <div class="hero-icon-box" style="margin:0;">${ROLE_ICONS[target.role] || UI_ICONS.gavel}</div>
+      </div>
+      <div class="screen-sub" style="margin-bottom:6px;">${headline}</div>
+      <div style="font-size:2rem;font-weight:900;color:var(--amber);margin-bottom:8px;">${esc(target.name)}</div>
+      <div style="display:flex;align-items:center;gap:8px;justify-content:center;margin-bottom:14px;">
+        <span class="badge" style="font-size:0.88rem;padding:5px 12px;">الدور: ${r.name}</span>
+        <span class="badge ${teamBadgeCls}" style="font-size:0.88rem;padding:5px 12px;">الفريق: ${r.team}</span>
+      </div>
+      ${notes
+        .map(
+          (n) => `
+        <div class="warn-box" style="width:100%;margin:6px 0;">
+          <div class="warn-icon-pill">${UI_ICONS.alert}</div>
+          <div style="text-align:start;">${n}</div>
+        </div>`
+        )
+        .join('')}
+      <button class="btn btn-amber" id="btn-after-exec" style="margin-top:18px;">
+        ${win ? 'عرض النتيجة النهائية' : `${UI_ICONS.moon} ابدأ الليلة التالية`}
+      </button>
+    </div>
+  `;
+
+  bindTopBar(() => confirmEndGame());
+  document.getElementById('btn-after-exec').onclick = () => {
+    SND.tap();
+    if (win) {
+      showGameOver(win.winner, win.player, win.lovers);
+      return;
+    }
+    G.lawyerProtectedThisRound = null;
+    G.round++;
+    goTo('s-night');
+    renderNight();
+  };
+}
+
+/* ── GAME OVER ── */
 function showGameOver(winner, player = null, lovers = null) {
   G.gameOver = true;
   SND.win();
@@ -965,7 +1206,7 @@ function showGameOver(winner, player = null, lovers = null) {
   document.getElementById('s-gameover').innerHTML = `
     ${topBarHtml(true)}
     <div style="text-align:center;padding:8px 0 14px;">
-      <div class="hero-icon-box" style="width:76px;height:76px;border-radius:22px;">${UI_ICONS.trophy}</div>
+      <div class="hero-icon-box">${UI_ICONS.trophy}</div>
       <h1 style="margin:0 0 6px;font-size:1.75rem;">النتائج النهائية</h1>
     </div>
 
@@ -1082,7 +1323,7 @@ window.handleAndroidBack = () => {
     closeModal();
     return true;
   }
-  if (currentScreen === 's-welcome') return false;
+  if (currentScreen === 's-welcome' || currentScreen === 's-splash') return false;
   if (currentScreen === 's-setup' || currentScreen === 's-gameover') {
     goTo('s-welcome');
     renderWelcome();
@@ -1096,10 +1337,11 @@ function playSplash() {
   const splashEl = document.getElementById('s-splash');
   splashEl.innerHTML = UI_ICONS.blinkEyes;
   goTo('s-splash');
+  SND.splashMystery();
   setTimeout(() => {
     goTo('s-welcome');
     renderWelcome();
-  }, 1850);
+  }, 1900);
 }
 
 loadSettings();

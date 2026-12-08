@@ -9,7 +9,9 @@ import {
   validateSetup,
   assignPlayersAndStart,
   resolveNight,
-  checkWin
+  checkWin,
+  computeVoteTally,
+  resolveExecutionVotes
 } from '../js/engine.js';
 
 test('Zero emojis exist in HTML, CSS, or JS source files', () => {
@@ -85,4 +87,38 @@ test('Doctor save prevents death and Win check detects civilian victory', () => 
 
   g.players[0].alive = false;
   assert.equal(checkWin(g)?.winner, 'civilians');
+});
+
+test('Mayor vote weight is 1 when hidden and configurable when revealed, and ties are detected', () => {
+  const g = createInitialGame();
+  g.mayorVoteWeight = 3;
+  g.mayorRevealed = false;
+  g.players = [
+    { name: 'العمدة', role: 'mayor', alive: true },
+    { name: 'أحمد', role: 'civilian', alive: true },
+    { name: 'سارة', role: 'mafia', alive: true },
+    { name: 'خالد', role: 'civilian', alive: true }
+  ];
+  // Hidden mayor (weight 1) votes for Sara; Ahmed & Khaled vote for Sara/Ahmed -> tie 1 vs 1
+  g.votesByVoter = { 0: 2, 1: 3 };
+  let res = resolveExecutionVotes(g);
+  assert.equal(res.status, 'tie');
+  assert.deepEqual(res.leaders, [2, 3]);
+
+  // Reveal mayor -> Mayor's vote becomes 3, breaking the tie in favor of index 2
+  g.mayorRevealed = true;
+  const { counts } = computeVoteTally(g);
+  assert.equal(counts[2], 3);
+  assert.equal(counts[3], 1);
+  res = resolveExecutionVotes(g);
+  assert.equal(res.status, 'winner');
+  assert.equal(res.targetIdx, 2);
+  assert.equal(res.maxVotes, 3);
+
+  // Vote change: Mayor switches vote from index 2 to index 3
+  g.votesByVoter[0] = 3;
+  const resAfterChange = resolveExecutionVotes(g);
+  assert.equal(resAfterChange.status, 'winner');
+  assert.equal(resAfterChange.targetIdx, 3);
+  assert.equal(resAfterChange.maxVotes, 4);
 });

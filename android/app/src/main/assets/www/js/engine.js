@@ -241,6 +241,9 @@ export function createInitialGame() {
     cardShown: false,
     silencedPlayer: null,
     nightActions: resetNightActions(false, false, false, false),
+    mayorVoteWeight: 2,
+    mayorRevealed: false,
+    votesByVoter: {},
     votes: {},
     votedFor: null,
     judgeUsed: false,
@@ -332,6 +335,8 @@ export function assignPlayersAndStart(G, names, rng = Math.random) {
   G.round = 1;
   G.revealIndex = 0;
   G.cardShown = false;
+  G.mayorRevealed = false;
+  G.votesByVoter = {};
   G.votes = {};
   G.votedFor = null;
   G.judgeUsed = false;
@@ -610,4 +615,42 @@ export function checkWin(G) {
     return { winner: 'mafia', player: null, lovers: null };
   }
   return null;
+}
+
+export function computeVoteTally(G) {
+  const counts = {};
+  const votersFor = {};
+  for (let i = 0; i < G.players.length; i++) {
+    counts[i] = 0;
+    votersFor[i] = [];
+  }
+  for (const [voterIdxStr, targetIdx] of Object.entries(G.votesByVoter || {})) {
+    const vIdx = Number(voterIdxStr);
+    const voter = G.players[vIdx];
+    const target = G.players[targetIdx];
+    if (!voter || !voter.alive || !target || !target.alive) continue;
+    const weight = voter.role === 'mayor' && G.mayorRevealed ? Math.max(2, G.mayorVoteWeight || 2) : 1;
+    counts[targetIdx] = (counts[targetIdx] || 0) + weight;
+    votersFor[targetIdx].push({ name: voter.name, weight });
+  }
+  return { counts, votersFor };
+}
+
+export function resolveExecutionVotes(G) {
+  const { counts } = computeVoteTally(G);
+  let maxVotes = 0;
+  let leaders = [];
+  for (const [idxStr, count] of Object.entries(counts)) {
+    const idx = Number(idxStr);
+    if (!G.players[idx]?.alive) continue;
+    if (count > maxVotes) {
+      maxVotes = count;
+      leaders = [idx];
+    } else if (count === maxVotes && count > 0) {
+      leaders.push(idx);
+    }
+  }
+  if (maxVotes === 0) return { status: 'none', leaders: [], maxVotes: 0 };
+  if (leaders.length > 1) return { status: 'tie', leaders, maxVotes };
+  return { status: 'winner', targetIdx: leaders[0], leaders, maxVotes };
 }
