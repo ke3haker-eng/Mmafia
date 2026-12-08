@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>المافيا — مدينة الظلام</title>
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body>
+  <div class="app-container">
+    <section class="screen active" id="s-splash"></section>
+    <section class="screen" id="s-welcome"></section>
+    <section class="screen" id="s-setup"></section>
+    <section class="screen" id="s-reveal"></section>
+    <section class="screen" id="s-night"></section>
+    <section class="screen" id="s-day"></section>
+    <section class="screen" id="s-gameover"></section>
+  </div>
+
+  <div class="modal-backdrop hidden" id="modal-backdrop">
+    <div class="modal-box" id="modal-box"></div>
+  </div>
+  <div class="toast hidden" id="toast"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

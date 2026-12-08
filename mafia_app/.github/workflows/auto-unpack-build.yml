@@ -1,0 +1,87 @@
+name: Auto Unpack ZIP & Build MAFIA APK
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'mafia-game*.zip'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  unpack-and-sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract latest mafia-game ZIP
+        run: |
+          ZIP_FILE=$(ls -t mafia-game*.zip 2>/dev/null | head -n 1)
+          if [ -n "$ZIP_FILE" ] && [ -f "$ZIP_FILE" ]; then
+            echo "Extracting $ZIP_FILE"
+            unzip -o "$ZIP_FILE" -x ".github/workflows/*"
+            rm -f mafia-game*.zip
+          else
+            echo "No mafia-game*.zip found"
+            exit 1
+          fi
+
+      - name: Commit extracted project files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: unpack updated mafia-game zip"
+            git push
+          else
+            echo "No changes to commit"
+          fi
+
+  web-tests:
+    needs: unpack-and-sync
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Run MAFIA Engine & SVG Tests
+        run: npm test
+
+  android-build-apk:
+    needs: unpack-and-sync
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Build Signed Release APK
+        run: gradle assembleRelease
+      - name: Read version and rename APK
+        id: ver
+        run: |
+          VERSION=$(grep 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/mafia-v${VERSION}.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mafia-apk-v${{ steps.ver.outputs.version }}
+          path: android/app/build/outputs/apk/release/mafia-v*.apk
