@@ -14,14 +14,24 @@ import {
   checkWin
 } from './engine.js';
 
-const LS_KEY = 'mafia_v12_settings';
+const LS_KEY = 'mafia_v13_settings';
 let G = createInitialGame();
-let savedNames = [];
+let savedNames = ['خالد', 'أحمد', 'سارة', 'محمد', 'فاطمة', 'عمر', 'ياسر', 'ليلى'];
+let theme = 'dark';
 let soundEnabled = true;
+let keepScreenOn = false;
 let audioCtx = null;
 let currentScreen = 's-welcome';
+let setupStep = 'players'; // 'players' | 'roles'
 let witchMode = 'revive';
 let dayAnnouncements = [];
+
+function applyThemeAndWake() {
+  document.documentElement.setAttribute('data-theme', theme);
+  if (typeof window !== 'undefined' && window.MafiaAndroid?.setKeepScreenOn) {
+    window.MafiaAndroid.setKeepScreenOn(keepScreenOn);
+  }
+}
 
 function playTone(freq, dur = 0.12, type = 'sine', vol = 0.12) {
   if (!soundEnabled || typeof window === 'undefined') return;
@@ -92,18 +102,20 @@ function goTo(screenId) {
 }
 
 function saveSettings() {
-  const names = [];
-  for (let i = 0; i < G.playerCount; i++) {
-    names.push(document.getElementById(`pname-${i}`)?.value || savedNames[i] || '');
-  }
-  savedNames = names;
   try {
     localStorage.setItem(
       LS_KEY,
-      JSON.stringify({ playerCount: G.playerCount, names, roles: G.roles, soundEnabled })
+      JSON.stringify({
+        playerCount: savedNames.length,
+        names: savedNames,
+        roles: G.roles,
+        theme,
+        soundEnabled,
+        keepScreenOn
+      })
     );
   } catch {
-    // ignore storage quota errors
+    // ignore
   }
 }
 
@@ -112,59 +124,255 @@ function loadSettings() {
     const raw = localStorage.getItem(LS_KEY);
     if (!raw) return;
     const s = JSON.parse(raw);
-    if (s.playerCount) G.playerCount = Math.max(5, Math.min(30, s.playerCount));
+    if (Array.isArray(s.names) && s.names.length >= 3) savedNames = s.names;
     if (s.roles) Object.assign(G.roles, s.roles);
-    if (Array.isArray(s.names)) savedNames = s.names;
+    if (s.theme === 'light' || s.theme === 'dark') theme = s.theme;
     if (typeof s.soundEnabled === 'boolean') soundEnabled = s.soundEnabled;
+    if (typeof s.keepScreenOn === 'boolean') keepScreenOn = s.keepScreenOn;
   } catch {
-    // ignore corrupt storage
+    // ignore
   }
+  applyThemeAndWake();
 }
 
-/* ── WELCOME ── */
+function topBarHtml(showHome = true) {
+  return `
+    <div class="topbar">
+      <button class="circle-btn" data-open-settings="1" aria-label="Settings">${UI_ICONS.settings}</button>
+      <span></span>
+      ${showHome ? `<button class="circle-btn" data-go-home="1" aria-label="Home">${UI_ICONS.home}</button>` : '<span></span>'}
+    </div>
+  `;
+}
+
+function bindTopBar(onHomeAction = null) {
+  document.querySelectorAll('[data-open-settings]').forEach((btn) => {
+    btn.onclick = () => {
+      SND.tap();
+      openSettingsModal();
+    };
+  });
+  document.querySelectorAll('[data-go-home]').forEach((btn) => {
+    btn.onclick = () => {
+      SND.tap();
+      if (onHomeAction) onHomeAction();
+      else {
+        goTo('s-welcome');
+        renderWelcome();
+      }
+    };
+  });
+}
+
+/* ── SETTINGS MODAL (matching reference screenshot) ── */
+function openSettingsModal() {
+  showModal(`
+    <div style="display:flex;justify-content:flex-end;">
+      <button class="circle-btn" id="m-set-close" style="width:36px;height:36px;">${UI_ICONS.close}</button>
+    </div>
+    <h2 style="text-align:center;margin:4px 0 4px;">الإعدادات</h2>
+    <div class="screen-sub" style="text-align:center;margin-bottom:18px;">تُطبّق تغييراتك فوراً</div>
+
+    <div class="card" style="background:var(--surface2);margin-bottom:12px;">
+      <div style="font-weight:800;margin-bottom:4px;">مظهر التطبيق</div>
+      <div class="screen-sub" style="margin-bottom:12px;">اختر الوضع الفاتح أو الداكن.</div>
+      <div class="grid-2">
+        <div class="theme-choice ${theme === 'dark' ? 'active' : ''}" id="th-dark">
+          <div style="color:var(--amber);margin-bottom:6px;">${UI_ICONS.moon}</div>
+          <div style="font-weight:800;">داكن</div>
+          <div class="screen-sub">إضاءة أقل</div>
+        </div>
+        <div class="theme-choice ${theme === 'light' ? 'active' : ''}" id="th-light">
+          <div style="margin-bottom:6px;">${UI_ICONS.sun}</div>
+          <div style="font-weight:800;">فاتح</div>
+          <div class="screen-sub">واضح نهاراً</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="setting-row">
+      <div style="display:flex;align-items:center;gap:12px;">
+        <div class="warn-icon-pill">${UI_ICONS.soundOn}</div>
+        <div>
+          <div style="font-weight:800;">المؤثرات الصوتية</div>
+          <div class="screen-sub">تحكّم بأصوات اللعبة</div>
+        </div>
+      </div>
+      <button class="toggle-pill ${soundEnabled ? 'on' : ''}" id="tog-sound"></button>
+    </div>
+
+    <div class="setting-row">
+      <div style="display:flex;align-items:center;gap:12px;">
+        <div class="warn-icon-pill" style="background:var(--surface);color:var(--text2);">${UI_ICONS.eye}</div>
+        <div>
+          <div style="font-weight:800;">إبقاء الشاشة مضاءة</div>
+          <div class="screen-sub">يمنع قفل الشاشة أثناء الجولة</div>
+        </div>
+      </div>
+      <button class="toggle-pill ${keepScreenOn ? 'on' : ''}" id="tog-wake"></button>
+    </div>
+  `);
+
+  document.getElementById('m-set-close').onclick = closeModal;
+  document.getElementById('th-dark').onclick = () => {
+    theme = 'dark';
+    applyThemeAndWake();
+    saveSettings();
+    openSettingsModal();
+  };
+  document.getElementById('th-light').onclick = () => {
+    theme = 'light';
+    applyThemeAndWake();
+    saveSettings();
+    openSettingsModal();
+  };
+  document.getElementById('tog-sound').onclick = () => {
+    soundEnabled = !soundEnabled;
+    saveSettings();
+    openSettingsModal();
+  };
+  document.getElementById('tog-wake').onclick = () => {
+    keepScreenOn = !keepScreenOn;
+    applyThemeAndWake();
+    saveSettings();
+    openSettingsModal();
+  };
+}
+
+/* ── WELCOME (matching reference home screen) ── */
 function renderWelcome() {
   const el = document.getElementById('s-welcome');
   el.innerHTML = `
-    <div class="topbar">
-      <span></span>
-      <button class="icon-btn" id="btn-sound-welcome" aria-label="Sound">${soundEnabled ? UI_ICONS.soundOn : UI_ICONS.soundOff}</button>
-    </div>
-    <div class="welcome-hero">
-      <div class="logo-badge">${UI_ICONS.logo}</div>
-      <div class="w-sub">لعبة الليل والخداع</div>
-      <h1 class="w-title">المافيا</h1>
-      <p class="w-desc">في مدينة تحكمها الأسرار، لا أحد بريء حتى تثبت براءته. هل تستطيع كشف الظلام قبل أن يبتلعك؟</p>
-      <div class="stats-row">
-        <div class="stat-card"><div class="stat-num">20</div><div class="stat-lbl">دور متكامل</div></div>
-        <div class="stat-card"><div class="stat-num">3</div><div class="stat-lbl">فصائل</div></div>
-        <div class="stat-card"><div class="stat-num">5-30</div><div class="stat-lbl">لاعب</div></div>
+    ${topBarHtml(false)}
+    <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:12px 4px;">
+      <div class="hero-icon-box" style="width:92px;height:92px;border-radius:26px;margin-bottom:20px;">
+        ${UI_ICONS.logo}
       </div>
-      <button class="btn btn-primary" id="btn-go-setup" style="margin-bottom:10px;">${UI_ICONS.play} ابدأ اللعبة</button>
-      <button class="btn btn-secondary" id="btn-show-rules">${UI_ICONS.book} الأدوار والقواعد</button>
+      <h1 style="font-size:2.6rem;font-weight:900;margin:0 0 8px;">المافيا</h1>
+      <p class="screen-sub" style="font-size:0.98rem;max-width:320px;margin:0 0 28px;">
+        اسأل، استنتج، واكتشف المافيا قبل أن تبتلع المدينة!
+      </p>
+
+      <button class="btn btn-amber" id="btn-go-setup" style="margin-bottom:12px;">
+        ${UI_ICONS.play} ابدأ اللعب
+      </button>
+
+      <div class="grid-2" style="width:100%;">
+        <button class="btn btn-secondary" id="btn-show-rules">${UI_ICONS.book} شرح اللعبة</button>
+        <button class="btn btn-secondary" id="btn-show-roles">${UI_ICONS.info} الأدوار (20)</button>
+      </div>
     </div>
   `;
 
-  document.getElementById('btn-sound-welcome').onclick = () => {
-    soundEnabled = !soundEnabled;
-    saveSettings();
-    renderWelcome();
-  };
+  bindTopBar();
   document.getElementById('btn-go-setup').onclick = () => {
     SND.tap();
+    setupStep = 'players';
     goTo('s-setup');
     renderSetup();
   };
   document.getElementById('btn-show-rules').onclick = () => {
     SND.tap();
-    openRulesModal();
+    openRulesModal(false);
+  };
+  document.getElementById('btn-show-roles').onclick = () => {
+    SND.tap();
+    openRulesModal(true);
   };
 }
 
-/* ── SETUP ── */
+/* ── SETUP: STEP 1 (PLAYERS) & STEP 2 (ROLES) ── */
 function renderSetup() {
   const el = document.getElementById('s-setup');
-  const val = validateSetup(G.playerCount, G.roles);
+  G.playerCount = savedNames.length;
 
+  if (setupStep === 'players') {
+    const canProceed = savedNames.length >= 5 && savedNames.length <= 30;
+    el.innerHTML = `
+      ${topBarHtml(true)}
+      <div style="text-align:center;margin-bottom:16px;">
+        <div class="hero-icon-box">${UI_ICONS.users}</div>
+        <h2 class="screen-title">إضافة اللاعبين</h2>
+        <div class="screen-sub">من 5 إلى 30 لاعباً في المافيا</div>
+      </div>
+
+      <div class="card">
+        <div style="font-weight:800;margin-bottom:8px;">اسم اللاعب</div>
+        <div style="display:flex;gap:8px;margin-bottom:14px;">
+          <input class="player-input" id="new-player-name" placeholder="مثال: محمد" style="flex:1;" />
+          <button class="btn btn-amber" id="btn-add-player" style="width:auto;padding:12px 18px;">${UI_ICONS.plus} إضافة</button>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <span style="font-weight:700;font-size:0.88rem;">اللاعبون</span>
+          <span class="screen-sub">${savedNames.length} / 30</span>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:8px;max-height:290px;overflow-y:auto;">
+          ${savedNames
+            .map(
+              (n, idx) => `
+            <div class="rank-row" style="margin:0;padding:10px 14px;">
+              <div style="display:flex;align-items:center;gap:10px;">
+                <span class="badge" style="background:var(--amber-soft);color:var(--amber);">${idx + 1}</span>
+                <span>${esc(n)}</span>
+              </div>
+              <button class="icon-btn" data-rm-player="${idx}" style="width:32px;height:32px;background:transparent;border:none;color:var(--red);cursor:pointer;">${UI_ICONS.close}</button>
+            </div>`
+            )
+            .join('')}
+        </div>
+      </div>
+
+      <div class="grid-2" style="margin-top:auto;">
+        <button class="btn btn-amber" id="btn-to-roles" ${canProceed ? '' : 'disabled'}>التالي</button>
+        <button class="btn btn-secondary" id="btn-back-home">رجوع</button>
+      </div>
+    `;
+
+    bindTopBar();
+    const inputEl = document.getElementById('new-player-name');
+    const addFn = () => {
+      const val = inputEl.value.trim();
+      if (val.length < 2) {
+        showToast('اكتب اسماً من حرفين على الأقل');
+        return;
+      }
+      if (savedNames.length >= 30) {
+        showToast('الحد الأقصى 30 لاعباً');
+        return;
+      }
+      savedNames.push(val);
+      saveSettings();
+      SND.tap();
+      renderSetup();
+    };
+    document.getElementById('btn-add-player').onclick = addFn;
+    inputEl.onkeydown = (e) => {
+      if (e.key === 'Enter') addFn();
+    };
+    el.querySelectorAll('[data-rm-player]').forEach((btn) => {
+      btn.onclick = () => {
+        savedNames.splice(Number(btn.dataset.rmPlayer), 1);
+        saveSettings();
+        SND.tap();
+        renderSetup();
+      };
+    });
+    document.getElementById('btn-to-roles').onclick = () => {
+      SND.tap();
+      setupStep = 'roles';
+      renderSetup();
+    };
+    document.getElementById('btn-back-home').onclick = () => {
+      goTo('s-welcome');
+      renderWelcome();
+    };
+    return;
+  }
+
+  // Step 2: Role Selection
+  const val = validateSetup(G.playerCount, G.roles);
   const renderRoleList = (keys, teamCls) =>
     keys
       .map((k) => {
@@ -172,13 +380,13 @@ function renderSetup() {
         return `
         <div class="role-row">
           <div class="role-icon-box ${teamCls}">${ROLE_ICONS[k] || UI_ICONS.user}</div>
-          <div class="role-info">
-            <div class="role-name">${r.name}</div>
-            <div class="role-desc">${r.desc}</div>
+          <div style="flex:1;min-width:0;">
+            <div style="font-weight:800;font-size:0.92rem;">${r.name}</div>
+            <div class="screen-sub" style="font-size:0.75rem;">${r.desc}</div>
           </div>
-          <div class="role-stepper">
+          <div style="display:flex;align-items:center;gap:8px;">
             <button class="step-btn" data-role="${k}" data-delta="-1">-</button>
-            <span class="step-val">${G.roles[k] || 0}</span>
+            <strong style="min-width:18px;text-align:center;">${G.roles[k] || 0}</strong>
             <button class="step-btn" data-role="${k}" data-delta="1">+</button>
           </div>
         </div>`;
@@ -186,67 +394,31 @@ function renderSetup() {
       .join('');
 
   el.innerHTML = `
-    <div class="topbar">
-      <button class="icon-btn" id="btn-back-welcome">${UI_ICONS.back}</button>
-      <div class="topbar-title-wrap">
-        <h2 class="screen-title">إعداد اللعبة</h2>
-        <div class="screen-sub">اضبط عدد اللاعبين ووزّع الأدوار</div>
-      </div>
+    ${topBarHtml(true)}
+    <div style="text-align:center;margin-bottom:14px;">
+      <h2 class="screen-title">توزيع الأدوار</h2>
+      <div class="screen-sub">${G.playerCount} لاعباً في الجولة</div>
     </div>
 
     <div class="card">
-      <div class="section-label">عدد اللاعبين</div>
-      <div class="count-control">
-        <button class="count-btn" id="btn-cnt-dec">-</button>
-        <div><div class="count-val">${G.playerCount}</div><div class="screen-sub">لاعب</div></div>
-        <button class="count-btn" id="btn-cnt-inc">+</button>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="section-label">أسماء اللاعبين</div>
-      <div class="player-grid">
-        ${Array.from({ length: G.playerCount }, (_, i) => `
-          <input class="player-input" id="pname-${i}" placeholder="لاعب ${i + 1}" value="${esc(savedNames[i] || '')}" />
-        `).join('')}
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="section-label" style="color:var(--red);">فريق المافيا</div>
+      <div style="font-weight:800;color:var(--red);margin-bottom:8px;">فريق المافيا</div>
       ${renderRoleList(MAFIA_ROLES, 'team-mafia')}
-      <div class="section-label" style="color:var(--green);margin-top:14px;">فريق المدنيين</div>
+      <div style="font-weight:800;color:var(--green);margin:14px 0 8px;">فريق المدنيين</div>
       ${renderRoleList(CIV_ROLES, 'team-civ')}
-      <div class="section-label" style="color:var(--gold);margin-top:14px;">المستقلون</div>
+      <div style="font-weight:800;color:var(--amber);margin:14px 0 8px;">المستقلون</div>
       ${renderRoleList(IND_ROLES, 'team-ind')}
-      <div class="badge ${val.ok ? 'badge-ok' : 'badge-danger'}" style="display:block;text-align:center;padding:8px;margin-top:10px;">
+      <div class="badge ${val.ok ? 'badge-ok' : 'badge-danger'}" style="display:block;text-align:center;padding:9px;margin-top:10px;">
         ${val.ok ? `مدنيون عاديون: ${val.civilians} لاعب` : val.error}
       </div>
     </div>
 
-    <button class="btn btn-primary" id="btn-start-game" ${val.ok ? '' : 'disabled'}>${UI_ICONS.play} توزيع الأدوار وبدء اللعبة</button>
+    <div class="grid-2">
+      <button class="btn btn-amber" id="btn-start-game" ${val.ok ? '' : 'disabled'}>ابدأ اللعب</button>
+      <button class="btn btn-secondary" id="btn-back-players">رجوع</button>
+    </div>
   `;
 
-  document.getElementById('btn-back-welcome').onclick = () => {
-    saveSettings();
-    goTo('s-welcome');
-    renderWelcome();
-  };
-  document.getElementById('btn-cnt-dec').onclick = () => {
-    saveSettings();
-    G.playerCount = Math.max(5, G.playerCount - 1);
-    SND.tap();
-    renderSetup();
-  };
-  document.getElementById('btn-cnt-inc').onclick = () => {
-    saveSettings();
-    G.playerCount = Math.min(30, G.playerCount + 1);
-    SND.tap();
-    renderSetup();
-  };
-  for (let i = 0; i < G.playerCount; i++) {
-    document.getElementById(`pname-${i}`)?.addEventListener('input', saveSettings);
-  }
+  bindTopBar();
   el.querySelectorAll('.step-btn').forEach((btn) => {
     btn.onclick = () => {
       const k = btn.dataset.role;
@@ -257,6 +429,10 @@ function renderSetup() {
       renderSetup();
     };
   });
+  document.getElementById('btn-back-players').onclick = () => {
+    setupStep = 'players';
+    renderSetup();
+  };
   document.getElementById('btn-start-game').onclick = () => {
     saveSettings();
     const res = assignPlayersAndStart(G, savedNames);
@@ -270,64 +446,57 @@ function renderSetup() {
   };
 }
 
-/* ── REVEAL ── */
+/* ── REVEAL (matching reference "أعط الهاتف إلى..." + "أنا ...") ── */
 function renderReveal() {
   const el = document.getElementById('s-reveal');
   const p = G.players[G.revealIndex];
   const r = ROLES[p.role];
+  const nextPlayer = G.players[G.revealIndex + 1];
+  const pct = Math.round(((G.revealIndex + (G.cardShown ? 1 : 0)) / G.players.length) * 100);
   const showGmNote = r.gmOnly && p.role !== 'fakeDetective';
 
   el.innerHTML = `
-    <div class="topbar">
-      <button class="icon-btn" id="btn-abort-reveal">${UI_ICONS.home}</button>
-      <div class="topbar-title-wrap">
-        <h2 class="screen-title">توزيع الأدوار</h2>
-        <div class="screen-sub">مرّر الهاتف لكل لاعب بسرية تامة</div>
-      </div>
-    </div>
+    ${topBarHtml(true)}
+    <div class="top-progress-track"><div class="top-progress-fill" style="width:${pct}%"></div></div>
 
-    <div class="progress-dots">
-      ${G.players.map((_, i) => `<div class="prog-dot ${i < G.revealIndex ? 'done' : i === G.revealIndex ? 'current' : ''}"></div>`).join('')}
-    </div>
-
-    <div style="text-align:center;margin-bottom:14px;font-size:1.1rem;font-weight:800;">
-      دور اللاعب: <span style="color:var(--gold);">${esc(p.name)}</span>
-    </div>
-
-    <div class="reveal-card" id="reveal-card">
+    <div class="card" style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:28px 20px;">
       ${
         !G.cardShown
-          ? `<div class="reveal-icon-wrap">${UI_ICONS.lock}</div>
-             <div style="font-size:1.2rem;font-weight:800;">اضغط لكشف دورك السري</div>
-             <div class="screen-sub" style="margin-top:6px;">تأكد أن الآخرين لا ينظرون للشاشة</div>`
-          : `<div class="reveal-icon-wrap">${ROLE_ICONS[p.role] || UI_ICONS.user}</div>
-             <div style="font-size:1.45rem;font-weight:900;color:var(--gold);margin-bottom:8px;">${r.pCard.n}</div>
-             <div style="font-size:0.95rem;color:var(--text2);max-width:340px;">${r.pCard.d}</div>
-             <div class="badge" style="margin-top:14px;">الفريق: ${r.team}</div>
-             ${showGmNote ? `<div class="gm-box">${r.gmOnly}</div>` : ''}`
+          ? `<div class="hero-icon-box">${UI_ICONS.eye}</div>
+             <div style="font-size:1.35rem;font-weight:800;margin-bottom:4px;">أعطِ الهاتف إلى</div>
+             <div style="font-size:2.1rem;font-weight:900;color:var(--amber);margin-bottom:10px;">${esc(p.name)}</div>
+             <div class="warn-box" style="width:100%;">
+               <div class="warn-icon-pill">${UI_ICONS.shield}</div>
+               <div style="text-align:start;">لا تكشف بطاقتك للآخرين. لا يمكنك الرجوع بعد الكشف.</div>
+             </div>
+             <button class="btn btn-amber" id="btn-i-am" style="width:auto;min-width:200px;margin-top:8px;">
+               ${UI_ICONS.user} أنا ${esc(p.name)}
+             </button>`
+          : `<span class="badge" style="margin-bottom:16px;">المافيا • ${r.team}</span>
+             <div class="hero-icon-box">${ROLE_ICONS[p.role] || UI_ICONS.user}</div>
+             <div class="screen-sub">دورك في هذه الجولة</div>
+             <div style="font-size:2rem;font-weight:900;color:var(--amber);margin:6px 0 12px;">${r.pCard.n}</div>
+             <div class="card" style="background:var(--surface2);width:100%;margin-bottom:14px;">
+               <div style="font-size:0.92rem;color:var(--text2);">${r.pCard.d}</div>
+               ${showGmNote ? `<div class="warn-box" style="margin:12px 0 0;"><div class="warn-icon-pill">${UI_ICONS.alert}</div><div style="text-align:start;">${r.gmOnly}</div></div>` : ''}
+             </div>
+             <button class="btn btn-secondary" id="btn-hide-pass">
+               ${nextPlayer ? `أخفِ البطاقة ومرّر الهاتف إلى ${esc(nextPlayer.name)}` : 'ابدأ الليلة الأولى'}
+             </button>`
       }
     </div>
-
-    ${
-      G.cardShown
-        ? `<button class="btn btn-primary" id="btn-reveal-next">
-             ${G.revealIndex < G.players.length - 1 ? 'التالي — اللاعب الموالي' : 'ابدأ الليلة الأولى'}
-           </button>`
-        : ''
-    }
   `;
 
-  document.getElementById('btn-abort-reveal').onclick = () => confirmEndGame();
-  document.getElementById('reveal-card').onclick = () => {
-    if (!G.cardShown) {
-      G.cardShown = true;
-      SND.reveal();
-      renderReveal();
-    }
-  };
-  document.getElementById('btn-reveal-next')?.addEventListener('click', () => {
+  bindTopBar(() => confirmEndGame());
+  document.getElementById('btn-i-am')?.addEventListener('click', () => {
+    G.cardShown = true;
+    SND.reveal();
+    renderReveal();
+  });
+  document.getElementById('btn-hide-pass')?.addEventListener('click', () => {
     SND.tap();
     G.revealIndex++;
+    G.cardShown = false;
     if (G.revealIndex >= G.players.length) {
       goTo('s-night');
       renderNight();
@@ -335,19 +504,6 @@ function renderReveal() {
       renderReveal();
     }
   });
-}
-
-function renderStatusPills() {
-  const alive = G.players.filter((p) => p.alive);
-  const ma = alive.filter((p) => MAFIA_ROLES.includes(p.role)).length;
-  const ca = alive.length - ma;
-  return `
-    <div class="status-bar">
-      <div class="status-pill"><strong style="color:var(--red);">${ma}</strong>مافيا</div>
-      <div class="status-pill"><strong>${alive.length}</strong>أحياء</div>
-      <div class="status-pill"><strong style="color:var(--green);">${ca}</strong>مدنيون وباقي</div>
-    </div>
-  `;
 }
 
 /* ── NIGHT ── */
@@ -361,21 +517,18 @@ function renderNight() {
     const selectedIdx = G.nightActions[actionKey];
     return `
       <div class="card">
-        <div class="section-label">
-          <span class="role-icon-box team-ind" style="width:32px;height:32px;">${ROLE_ICONS[roleKey] || UI_ICONS.moon}</span>
-          <div>
-            <div>${title} ${optional ? '<span class="badge">اختياري</span>' : ''}</div>
-            <div class="screen-sub" style="font-weight:400;">${sub}</div>
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
+          <div class="role-icon-box team-ind">${ROLE_ICONS[roleKey] || UI_ICONS.moon}</div>
+          <div style="flex:1;">
+            <div style="font-weight:800;">${title} ${optional ? '<span class="badge">اختياري</span>' : ''}</div>
+            <div class="screen-sub">${sub}</div>
           </div>
         </div>
-        <div class="pick-list">
+        <div class="grid-2">
           ${targets
             .map((p) => {
               const pi = G.players.indexOf(p);
-              return `<div class="pick-item ${selectedIdx === pi ? 'selected' : ''}" data-key="${actionKey}" data-idx="${pi}">
-                <span>${esc(p.name)}</span>
-                ${selectedIdx === pi ? UI_ICONS.check : ''}
-              </div>`;
+              return `<div class="pill-option ${selectedIdx === pi ? 'selected' : ''}" data-key="${actionKey}" data-idx="${pi}">${esc(p.name)}</div>`;
             })
             .join('')}
         </div>
@@ -384,85 +537,53 @@ function renderNight() {
   };
 
   let cardsHtml = '';
-  if (alive.some((p) => MAFIA_ROLES.includes(p.role))) {
-    cardsHtml += actionCard('mafia', 'المافيا تختار ضحيتها', 'حددوا الهدف بصمت', 'mafiaKill', alive);
-  }
-  if (hasAlive('silencer')) {
-    cardsHtml += actionCard('silencer', 'المُسكِّت يختار ضحيته', 'من يُمنع من الكلام والتصويت غداً؟', 'silencerTarget', alive, true);
-  }
-  if (!G.nightActions.lawyerUsed && hasAlive('lawyer')) {
-    cardsHtml += actionCard('lawyer', 'محامي المافيا يحمي لاعباً', 'حماية من الإعدام لمرة واحدة', 'lawyerProtect', alive, true);
-  }
-  if (hasAlive('doctor')) {
-    cardsHtml += actionCard('doctor', 'الطبيب ينقذ شخصاً', 'اختر من تحميه الليلة (يمكنك حماية نفسك)', 'doctorSave', alive, true);
-  }
-  if (hasAlive('detective')) {
-    cardsHtml += actionCard('detective', 'المحقق يحقق', 'اختر لاعباً لكشف هويته', 'detectiveCheck', alive, true);
-  }
-  if (hasAlive('fakeDetective')) {
-    cardsHtml += actionCard('fakeDetective', 'المحقق المزيف يحقق', 'نتائجه معكوسة سراً للمنسّق', 'fakeDetectiveCheck', alive, true);
-  }
-  if (hasAlive('guard')) {
-    cardsHtml += actionCard('guard', 'الحارس يحمي لاعباً', 'يكشف المهاجم إذا استُهدف المحروس', 'guardProtect', alive, true);
-  }
+  if (alive.some((p) => MAFIA_ROLES.includes(p.role))) cardsHtml += actionCard('mafia', 'المافيا تختار ضحيتها', 'حددوا الهدف بصمت', 'mafiaKill', alive);
+  if (hasAlive('silencer')) cardsHtml += actionCard('silencer', 'المُسكِّت يختار ضحيته', 'يُمنع من الكلام والتصويت غداً', 'silencerTarget', alive, true);
+  if (!G.nightActions.lawyerUsed && hasAlive('lawyer')) cardsHtml += actionCard('lawyer', 'محامي المافيا', 'حماية من الإعدام لمرة واحدة', 'lawyerProtect', alive, true);
+  if (hasAlive('doctor')) cardsHtml += actionCard('doctor', 'الطبيب ينقذ شخصاً', 'يمكنك حماية نفسك أو غيرك', 'doctorSave', alive, true);
+  if (hasAlive('detective')) cardsHtml += actionCard('detective', 'المحقق يحقق', 'كشف هوية لاعب', 'detectiveCheck', alive, true);
+  if (hasAlive('fakeDetective')) cardsHtml += actionCard('fakeDetective', 'المحقق المزيف يحقق', 'نتيجة معكوسة سراً للمنسّق', 'fakeDetectiveCheck', alive, true);
+  if (hasAlive('guard')) cardsHtml += actionCard('guard', 'الحارس يحمي لاعباً', 'يكشف المهاجم إذا استُهدف', 'guardProtect', alive, true);
   if (hasAlive('witch') && (!G.nightActions.witchReviveUsed || !G.nightActions.witchPoisonUsed)) {
     const witchTargets = witchMode === 'revive' ? dead : alive;
     const wKey = witchMode === 'revive' ? 'witchRevive' : 'witchPoison';
     const selectedW = G.nightActions[wKey];
     cardsHtml += `
       <div class="card">
-        <div class="section-label">
-          <span class="role-icon-box team-civ" style="width:32px;height:32px;">${ROLE_ICONS.witch}</span>
-          <div><div>الساحرة <span class="badge">اختياري</span></div><div class="screen-sub" style="font-weight:400;">كل جرعة تُستخدم مرة واحدة فقط</div></div>
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
+          <div class="role-icon-box team-civ">${ROLE_ICONS.witch}</div>
+          <div><div style="font-weight:800;">الساحرة <span class="badge">اختياري</span></div><div class="screen-sub">جرعة واحدة لكل نوع</div></div>
         </div>
-        <div style="display:flex;gap:8px;margin-bottom:10px;">
-          ${!G.nightActions.witchReviveUsed ? `<button class="btn ${witchMode === 'revive' ? 'btn-gold' : 'btn-secondary'}" id="btn-witch-rev" style="padding:10px;">جرعة إحياء (${dead.length})</button>` : ''}
-          ${!G.nightActions.witchPoisonUsed ? `<button class="btn ${witchMode === 'poison' ? 'btn-primary' : 'btn-secondary'}" id="btn-witch-poi" style="padding:10px;">جرعة تسميم</button>` : ''}
+        <div class="grid-2" style="margin-bottom:10px;">
+          ${!G.nightActions.witchReviveUsed ? `<button class="btn ${witchMode === 'revive' ? 'btn-amber' : 'btn-secondary'}" id="btn-witch-rev" style="padding:10px;">إحياء (${dead.length})</button>` : ''}
+          ${!G.nightActions.witchPoisonUsed ? `<button class="btn ${witchMode === 'poison' ? 'btn-amber' : 'btn-secondary'}" id="btn-witch-poi" style="padding:10px;">تسميم</button>` : ''}
         </div>
-        <div class="pick-list">
-          ${witchTargets
-            .map((p) => {
-              const pi = G.players.indexOf(p);
-              return `<div class="pick-item ${selectedW === pi ? 'selected' : ''}" data-witch-key="${wKey}" data-idx="${pi}">
-                <span>${esc(p.name)}</span>
-                ${selectedW === pi ? UI_ICONS.check : ''}
-              </div>`;
-            })
-            .join('')}
+        <div class="grid-2">
+          ${witchTargets.map((p) => {
+            const pi = G.players.indexOf(p);
+            return `<div class="pill-option ${selectedW === pi ? 'selected' : ''}" data-witch-key="${wKey}" data-idx="${pi}">${esc(p.name)}</div>`;
+          }).join('')}
         </div>
-      </div>
-    `;
+      </div>`;
   }
-  if (!G.nightActions.sniperUsed && hasAlive('sniper')) {
-    cardsHtml += actionCard('sniper', 'القناص يستهدف', 'طلقة واحدة فقط طوال اللعبة', 'sniperKill', alive.filter((p) => p.role !== 'sniper'), true);
-  }
-  if (hasAlive('journalist') && dead.length > 0) {
-    cardsHtml += actionCard('journalist', 'الصحفي يحقق في الموتى', 'يكشف دور لاعب متوفى', 'journalistCheck', dead, true);
-  }
+  if (!G.nightActions.sniperUsed && hasAlive('sniper')) cardsHtml += actionCard('sniper', 'القناص', 'رصاصة واحدة طوال اللعبة', 'sniperKill', alive.filter((p) => p.role !== 'sniper'), true);
+  if (hasAlive('journalist') && dead.length > 0) cardsHtml += actionCard('journalist', 'الصحفي', 'كشف دور متوفى', 'journalistCheck', dead, true);
 
   el.innerHTML = `
-    <div class="topbar">
-      <button class="icon-btn" id="btn-end-early-night">${UI_ICONS.home}</button>
-      <div class="topbar-title-wrap">
-        <div class="phase-badge">${UI_ICONS.moon} الليلة رقم ${G.round}</div>
-      </div>
-      <button class="icon-btn" id="btn-sound-night">${soundEnabled ? UI_ICONS.soundOn : UI_ICONS.soundOff}</button>
+    ${topBarHtml(true)}
+    <div style="text-align:center;margin-bottom:14px;">
+      <div class="hero-icon-box">${UI_ICONS.moon}</div>
+      <h2 class="screen-title">الليلة رقم <span style="color:var(--amber);">${G.round}</span></h2>
+      <div class="screen-sub">أحياء: ${alive.length} • مافيا: ${alive.filter((p) => MAFIA_ROLES.includes(p.role)).length}</div>
     </div>
 
-    ${renderStatusPills()}
     ${cardsHtml}
 
-    <button class="btn btn-gold" id="btn-end-night">${UI_ICONS.sun} انتهى الليل — بداية النهار</button>
+    <button class="btn btn-amber" id="btn-end-night">${UI_ICONS.sun} انتهى الليل — بداية النهار</button>
   `;
 
-  document.getElementById('btn-end-early-night').onclick = () => confirmEndGame();
-  document.getElementById('btn-sound-night').onclick = () => {
-    soundEnabled = !soundEnabled;
-    saveSettings();
-    renderNight();
-  };
-
-  el.querySelectorAll('.pick-item[data-key]').forEach((item) => {
+  bindTopBar(() => confirmEndGame());
+  el.querySelectorAll('.pill-option[data-key]').forEach((item) => {
     item.onclick = () => {
       const k = item.dataset.key;
       const idx = Number(item.dataset.idx);
@@ -471,7 +592,6 @@ function renderNight() {
       renderNight();
     };
   });
-
   document.getElementById('btn-witch-rev')?.addEventListener('click', () => {
     witchMode = 'revive';
     G.nightActions.witchPoison = null;
@@ -482,8 +602,7 @@ function renderNight() {
     G.nightActions.witchRevive = null;
     renderNight();
   });
-
-  el.querySelectorAll('.pick-item[data-witch-key]').forEach((item) => {
+  el.querySelectorAll('.pill-option[data-witch-key]').forEach((item) => {
     item.onclick = () => {
       const k = item.dataset.witchKey;
       const idx = Number(item.dataset.idx);
@@ -492,7 +611,6 @@ function renderNight() {
       renderNight();
     };
   });
-
   document.getElementById('btn-end-night').onclick = () => {
     if (alive.some((p) => MAFIA_ROLES.includes(p.role)) && G.nightActions.mafiaKill === null) {
       showToast('يجب أن تختار المافيا ضحيتها أولاً');
@@ -517,71 +635,62 @@ function renderNight() {
   };
 }
 
-/* ── DAY & VOTE ── */
+/* ── DAY & VOTE (2-column pill grid matching reference) ── */
 function renderDay() {
   const el = document.getElementById('s-day');
   const alive = G.players.filter((p) => p.alive);
   const mayorAlive = alive.some((p) => p.role === 'mayor');
 
   el.innerHTML = `
-    <div class="topbar">
-      <button class="icon-btn" id="btn-end-early-day">${UI_ICONS.home}</button>
-      <div class="topbar-title-wrap">
-        <div class="phase-badge">${UI_ICONS.sun} النهار — الجولة ${G.round}</div>
-      </div>
-      <button class="icon-btn" id="btn-sound-day">${soundEnabled ? UI_ICONS.soundOn : UI_ICONS.soundOff}</button>
+    ${topBarHtml(true)}
+    <div style="text-align:center;margin-bottom:14px;">
+      <div class="hero-icon-box">${UI_ICONS.sun}</div>
+      <h2 class="screen-title">النهار — الجولة <span style="color:var(--amber);">${G.round}</span></h2>
+      <div class="screen-sub">ناقشوا الأحداث وصوّتوا على المشتبه به</div>
     </div>
 
-    ${renderStatusPills()}
-
-    <div id="day-anns">
-      ${dayAnnouncements
-        .map(
-          (a) => `
-        <div class="announcement ${a.type}">
-          <div class="ann-head">${ROLE_ICONS[a.icon] || UI_ICONS[a.icon] || UI_ICONS.alert} <span>${a.title}</span></div>
-          <div class="ann-body">${a.text}</div>
-        </div>`
-        )
-        .join('')}
-    </div>
+    ${dayAnnouncements
+      .map(
+        (a) => `
+      <div class="announcement ${a.type}">
+        <div style="display:flex;align-items:center;gap:8px;font-weight:800;margin-bottom:4px;">
+          ${ROLE_ICONS[a.icon] || UI_ICONS[a.icon] || UI_ICONS.alert}
+          <span>${a.title}</span>
+        </div>
+        <div style="font-size:0.88rem;color:var(--text2);">${a.text}</div>
+      </div>`
+      )
+      .join('')}
 
     <div class="card">
-      <div class="section-label">
-        ${UI_ICONS.gavel} التصويت على الإعدام
-        ${mayorAlive ? '<span class="badge badge-warn">العمدة حي: صوته = 2</span>' : ''}
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <span style="font-weight:800;">التصويت على الإعدام</span>
+        ${mayorAlive ? '<span class="badge badge-warn">العمدة حي (صوته = 2)</span>' : ''}
       </div>
-      ${alive
-        .map((p) => {
-          const pi = G.players.indexOf(p);
-          const isSilenced = G.silencedPlayer === pi;
-          const isProt = G.lawyerProtectedThisRound === pi;
-          return `
-          <div class="vote-row ${G.votedFor === pi ? 'voted' : ''}" data-vote-idx="${pi}">
-            <div>
-              <strong>${esc(p.name)}</strong>
-              ${isSilenced ? '<span class="badge badge-warn">مُسكَّت (لا يصوّت)</span>' : ''}
-              ${isProt ? '<span class="badge badge-ok">محمي بالمحامي</span>' : ''}
-            </div>
-            <span class="badge">${G.votes[pi] || 0}</span>
-          </div>`;
-        })
-        .join('')}
-      <button class="btn btn-primary" id="btn-exec-vote" style="margin-top:10px;margin-bottom:8px;">${UI_ICONS.gavel} تنفيذ حكم الإعدام</button>
-      <button class="btn btn-ghost" id="btn-skip-vote">تخطي التصويت والانتقال لليل</button>
+      <div class="grid-2">
+        ${alive
+          .map((p) => {
+            const pi = G.players.indexOf(p);
+            const isSilenced = G.silencedPlayer === pi;
+            const isProt = G.lawyerProtectedThisRound === pi;
+            return `<div class="pill-option ${G.votedFor === pi ? 'selected' : ''}" data-vote-idx="${pi}">
+              <span>${esc(p.name)}</span>
+              ${isSilenced ? '<span class="badge badge-warn">مُسكَّت</span>' : ''}
+              ${isProt ? '<span class="badge badge-ok">محمي</span>' : ''}
+            </div>`;
+          })
+          .join('')}
+      </div>
     </div>
+
+    <button class="btn btn-amber" id="btn-exec-vote" style="margin-bottom:10px;">${UI_ICONS.check} تأكيد تنفيذ الإعدام</button>
+    <button class="btn btn-secondary" id="btn-skip-vote">تخطي التصويت والانتقال لليل</button>
   `;
 
-  document.getElementById('btn-end-early-day').onclick = () => confirmEndGame();
-  document.getElementById('btn-sound-day').onclick = () => {
-    soundEnabled = !soundEnabled;
-    saveSettings();
-    renderDay();
-  };
-
-  el.querySelectorAll('.vote-row').forEach((row) => {
-    row.onclick = () => {
-      const idx = Number(row.dataset.voteIdx);
+  bindTopBar(() => confirmEndGame());
+  el.querySelectorAll('.pill-option[data-vote-idx]').forEach((pill) => {
+    pill.onclick = () => {
+      const idx = Number(pill.dataset.voteIdx);
       G.votes = {};
       G.votedFor = idx;
       G.votes[idx] = 1;
@@ -606,12 +715,7 @@ function renderDay() {
     const target = G.players[pi];
 
     if (G.lawyerProtectedThisRound === pi) {
-      dayAnnouncements.push({
-        type: 'neutral',
-        icon: 'lawyer',
-        title: 'المحامي يتدخل',
-        text: `حمى محامي المافيا <strong>${esc(target.name)}</strong> من الإعدام في هذه الجولة.`
-      });
+      showToast('محامي المافيا حمى هذا اللاعب من الإعدام');
       G.lawyerProtectedThisRound = null;
       G.round++;
       goTo('s-night');
@@ -624,8 +728,8 @@ function renderDay() {
       showModal(`
         <h3 style="margin-top:0;">تدخل القاضي</h3>
         <p style="color:var(--text2);">القاضي يملك حق تأجيل إعدام <strong>${esc(target.name)}</strong> لمرة واحدة. هل يستخدمه؟</p>
-        <div style="display:flex;gap:10px;margin-top:16px;">
-          <button class="btn btn-gold" id="m-judge-yes">تأجيل الإعدام</button>
+        <div class="grid-2" style="margin-top:16px;">
+          <button class="btn btn-amber" id="m-judge-yes">تأجيل الإعدام</button>
           <button class="btn btn-secondary" id="m-judge-no">تنفيذ الإعدام</button>
         </div>
       `);
@@ -664,12 +768,7 @@ function performExecution(target) {
       <h3 style="margin-top:0;color:var(--red);">المنتقم يأخذ ثأره</h3>
       <p style="color:var(--text2);">أُعدم <strong>${esc(target.name)}</strong>! اختر شخصاً يموت معه:</p>
       <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px;">
-        ${alive
-          .map((p) => {
-            const idx = G.players.indexOf(p);
-            return `<button class="btn btn-secondary av-pick" data-idx="${idx}">${esc(p.name)}</button>`;
-          })
-          .join('')}
+        ${alive.map((p) => `<button class="btn btn-secondary av-pick" data-idx="${G.players.indexOf(p)}">${esc(p.name)}</button>`).join('')}
         <button class="btn btn-ghost" id="av-none">يرحل وحيداً</button>
       </div>
     `);
@@ -694,11 +793,8 @@ function performExecution(target) {
 }
 
 function finishExecution(target) {
-  if (MAFIA_ROLES.includes(target.role)) {
-    transferMafiaRole(G, target);
-  }
-  const extra = [];
-  applyLovers(G, target, extra);
+  if (MAFIA_ROLES.includes(target.role)) transferMafiaRole(G, target);
+  applyLovers(G, target, []);
   const win = checkWin(G);
   if (win) {
     showGameOver(win.winner, win.player, win.lovers);
@@ -710,53 +806,88 @@ function finishExecution(target) {
   renderNight();
 }
 
-/* ── GAME OVER ── */
+/* ── GAME OVER (matching reference Trophy + Highlighted Leaderboard + 2x2 Grid) ── */
 function showGameOver(winner, player = null, lovers = null) {
   G.gameOver = true;
   SND.win();
   goTo('s-gameover');
 
   const cfgs = {
-    mafia: { color: 'var(--red)', title: 'المافيا انتصرت', desc: 'سيطرت المافيا على المدينة بالكامل.' },
-    civilians: { color: 'var(--green)', title: 'المدنيون انتصروا', desc: 'تم كشف جميع أفراد المافيا وعاد الأمان للمدينة.' },
-    joker: { color: 'var(--purple)', title: 'المجنون انتصر', desc: `أُعدم ${esc(player?.name)} كما خطط منذ البداية.` },
-    lovers: { color: 'var(--gold)', title: 'العاشقان يفوزان', desc: `${lovers?.map((p) => esc(p.name)).join(' و ')} بقيا معاً حتى النهاية.` },
-    infiltrator: { color: 'var(--blue)', title: 'المتسلل ينجو', desc: `${esc(player?.name)} بقي آخر شخص حي في المدينة.` }
+    mafia: { title: 'المافيا انتصرت', desc: 'سيطرت المافيا على المدينة بالكامل.' },
+    civilians: { title: 'المدنيون انتصروا', desc: 'تم كشف جميع أفراد المافيا وعاد الأمان للمدينة.' },
+    joker: { title: 'المجنون انتصر', desc: `أُعدم ${esc(player?.name)} كما خطط منذ البداية.` },
+    lovers: { title: 'العاشقان يفوزان', desc: `${lovers?.map((p) => esc(p.name)).join(' و ')} بقيا معاً حتى النهاية.` },
+    infiltrator: { title: 'المتسلل ينجو', desc: `${esc(player?.name)} بقي آخر شخص حي في المدينة.` }
   };
   const cfg = cfgs[winner] || cfgs.civilians;
 
+  const isWinnerPlayer = (p) => {
+    if (winner === 'mafia') return MAFIA_ROLES.includes(p.role);
+    if (winner === 'civilians') return !MAFIA_ROLES.includes(p.role) && !['joker', 'infiltrator'].includes(p.role);
+    if (winner === 'joker') return p === player;
+    if (winner === 'infiltrator') return p === player;
+    if (winner === 'lovers') return p.role === 'lover';
+    return false;
+  };
+
   document.getElementById('s-gameover').innerHTML = `
-    <div style="text-align:center;padding:24px 0 18px;">
-      <div class="reveal-icon-wrap" style="margin:0 auto 14px;color:${cfg.color};">${UI_ICONS.trophy}</div>
-      <h1 style="margin:0 0 8px;color:${cfg.color};">${cfg.title}</h1>
-      <p style="color:var(--text2);margin:0;">${cfg.desc}</p>
+    ${topBarHtml(true)}
+    <div style="text-align:center;padding:8px 0 14px;">
+      <div class="hero-icon-box" style="width:76px;height:76px;border-radius:22px;">${UI_ICONS.trophy}</div>
+      <h1 style="margin:0 0 6px;font-size:1.75rem;">النتائج النهائية</h1>
+    </div>
+
+    <div class="card" style="text-align:center;border-color:var(--amber-border);background:var(--amber-soft);">
+      <div class="screen-sub">النتيجة</div>
+      <div style="font-size:1.35rem;font-weight:900;color:var(--amber);margin:4px 0;">${cfg.title}</div>
+      <div style="font-size:0.88rem;color:var(--text2);">${cfg.desc}</div>
     </div>
 
     <div class="card">
-      <div class="section-label">كشف جميع الأدوار</div>
+      <div style="font-weight:800;margin-bottom:10px;">كشف الأدوار</div>
       ${G.players
-        .map((p) => {
+        .map((p, idx) => {
           const r = ROLES[p.role];
+          const winRow = isWinnerPlayer(p);
           return `
-          <div class="vote-row" style="cursor:default;">
+          <div class="rank-row ${winRow ? 'winner-row' : ''}">
             <div style="display:flex;align-items:center;gap:10px;">
-              <span class="role-icon-box" style="width:32px;height:32px;">${ROLE_ICONS[p.role] || UI_ICONS.user}</span>
-              <div>
-                <strong>${esc(p.name)}</strong>
-                <div class="screen-sub">${r.name} (${r.team})</div>
-              </div>
+              <span>${idx + 1}.</span>
+              <span>${esc(p.name)}</span>
+              <span class="badge" style="${winRow ? 'background:rgba(0,0,0,0.2);color:#fff;' : ''}">${r.name}</span>
             </div>
-            <span class="badge ${p.alive ? 'badge-ok' : 'badge-danger'}">${p.alive ? 'حي' : 'ميت'}</span>
+            <span>${p.alive ? 'حي' : 'ميت'}</span>
           </div>`;
         })
         .join('')}
     </div>
 
-    <button class="btn btn-primary" id="btn-play-again" style="margin-bottom:10px;">${UI_ICONS.refresh} لعبة جديدة</button>
-    <button class="btn btn-secondary" id="btn-go-home">${UI_ICONS.home} القائمة الرئيسية</button>
+    <div class="grid-2">
+      <button class="btn btn-green" id="btn-play-again">${UI_ICONS.play} لعب مرة أخرى</button>
+      <button class="btn btn-secondary" id="btn-edit-roles">${UI_ICONS.refresh} تعديل الأدوار</button>
+      <button class="btn btn-secondary" id="btn-edit-players">${UI_ICONS.users} تعديل اللاعبين</button>
+      <button class="btn btn-secondary" id="btn-go-home">${UI_ICONS.home} الرئيسية</button>
+    </div>
   `;
 
+  bindTopBar();
   document.getElementById('btn-play-again').onclick = () => {
+    const res = assignPlayersAndStart(G, savedNames);
+    if (!res.ok) {
+      goTo('s-setup');
+      renderSetup();
+      return;
+    }
+    goTo('s-reveal');
+    renderReveal();
+  };
+  document.getElementById('btn-edit-roles').onclick = () => {
+    setupStep = 'roles';
+    goTo('s-setup');
+    renderSetup();
+  };
+  document.getElementById('btn-edit-players').onclick = () => {
+    setupStep = 'players';
     goTo('s-setup');
     renderSetup();
   };
@@ -766,24 +897,28 @@ function showGameOver(winner, player = null, lovers = null) {
   };
 }
 
-function openRulesModal() {
+function openRulesModal(rolesOnly = false) {
   const all = Object.entries(ROLES);
   showModal(`
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
-      <h3 style="margin:0;">الأدوار والقواعد (20 دوراً)</h3>
-      <button class="icon-btn" id="m-close-rules">X</button>
+      <h3 style="margin:0;">${rolesOnly ? 'الأدوار (20 دوراً)' : 'شرح اللعبة والقواعد'}</h3>
+      <button class="circle-btn" id="m-close-rules" style="width:36px;height:36px;">${UI_ICONS.close}</button>
     </div>
-    <p style="font-size:0.86rem;color:var(--text2);">
-      تتبدّل اللعبة بين <strong>الليل</strong> (قدرات سرية) و<strong>النهار</strong> (نقاش وتصويت على الإعدام). تفوز المدينة عند إقصاء كل المافيا، وتفوز المافيا عند تساوي عددها مع البقية.
-    </p>
+    ${
+      !rolesOnly
+        ? `<p style="font-size:0.88rem;color:var(--text2);">
+             تتبدّل اللعبة بين <strong>الليل</strong> (قدرات سرية) و<strong>النهار</strong> (نقاش وتصويت على الإعدام). تفوز المدينة عند إقصاء كل المافيا، وتفوز المافيا عند تساوي عددها مع البقية.
+           </p>`
+        : ''
+    }
     ${all
       .map(
         ([k, r]) => `
       <div class="role-row">
         <div class="role-icon-box">${ROLE_ICONS[k]}</div>
-        <div class="role-info">
-          <div class="role-name">${r.name} <span class="badge">${r.team}</span></div>
-          <div class="role-desc">${r.desc}</div>
+        <div style="flex:1;min-width:0;">
+          <div style="font-weight:800;font-size:0.9rem;">${r.name} <span class="badge">${r.team}</span></div>
+          <div class="screen-sub" style="font-size:0.75rem;">${r.desc}</div>
         </div>
       </div>`
       )
@@ -794,11 +929,11 @@ function openRulesModal() {
 
 function confirmEndGame() {
   showModal(`
-    <h3 style="margin-top:0;">إنهاء اللعبة الحالية؟</h3>
+    <h3 style="margin-top:0;">إنهاء الجولة الحالية؟</h3>
     <p style="color:var(--text2);">سيتم العودة إلى القائمة الرئيسية وإلغاء الجولة الحالية.</p>
-    <div style="display:flex;gap:10px;margin-top:16px;">
-      <button class="btn btn-primary" id="m-end-yes">نعم، إنهاء</button>
-      <button class="btn btn-secondary" id="m-end-no">متابعة اللعب</button>
+    <div class="grid-2" style="margin-top:16px;">
+      <button class="btn btn-amber" id="m-end-yes">نعم، إنهاء</button>
+      <button class="btn btn-secondary" id="m-end-no">متابعة</button>
     </div>
   `);
   document.getElementById('m-end-yes').onclick = () => {

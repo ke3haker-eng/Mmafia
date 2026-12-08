@@ -3,6 +3,8 @@ package com.yaso.mafia
 import android.annotation.SuppressLint
 import android.graphics.Color
 import android.os.Bundle
+import android.view.WindowManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -16,6 +18,19 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
 
+    inner class MafiaBridge {
+        @JavascriptInterface
+        fun setKeepScreenOn(on: Boolean) {
+            runOnUiThread {
+                if (on) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
+            }
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -25,7 +40,7 @@ class MainActivity : AppCompatActivity() {
             .build()
 
         webView = WebView(this).apply {
-            setBackgroundColor(Color.parseColor("#090B10"))
+            setBackgroundColor(Color.parseColor("#0F1520"))
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
@@ -35,6 +50,7 @@ class MainActivity : AppCompatActivity() {
                 cacheMode = WebSettings.LOAD_DEFAULT
                 mediaPlaybackRequiresUserGesture = false
             }
+            addJavascriptInterface(MafiaBridge(), "MafiaAndroid")
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(
                     view: WebView,
