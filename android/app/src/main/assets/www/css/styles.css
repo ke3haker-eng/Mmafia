@@ -686,11 +686,14 @@ html, body {
 }
 
 /* Smooth Floating Drag Ghost & Placeholder */
-.player-drag-placeholder {
-  border-radius: 14px;
+.player-drag-row.is-drag-placeholder {
   border: 2px dashed var(--amber);
   background: var(--amber-soft);
   opacity: 0.55;
+}
+
+.player-drag-row.is-drag-placeholder > * {
+  visibility: hidden;
 }
 
 .player-drag-ghost {
@@ -758,6 +761,7 @@ html, body {
 /* Silent Role SVG Animations */
 .role-anim-stage {
   position: relative;
+  overflow: hidden;
   display: inline-flex;
   align-items: center;
   justify-content: center;

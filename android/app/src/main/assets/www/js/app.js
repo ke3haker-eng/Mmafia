@@ -406,82 +406,37 @@ function renderSetup() {
         )
         .join('');
 
-      // Smooth Floating Ghost Drag-and-Drop (zero clipping / zero jump)
+      // Clean up any leftover floating ghost from interrupted gestures
+      document.querySelectorAll('.player-drag-ghost').forEach((g) => g.remove());
+
+      // Rock-solid Floating Ghost Drag-and-Drop (row stays in DOM as placeholder; window tracks pointer)
       listBox.querySelectorAll('.player-drag-row').forEach((row) => {
         let dragActive = false;
         let holdTimer = null;
         let startY = 0;
-        let offsetY = 0;
         let ghost = null;
-        let placeholder = null;
         let currentIdx = Number(row.dataset.rowIdx);
 
-        const beginDrag = (clientY) => {
-          dragActive = true;
-          const rect = row.getBoundingClientRect();
-          startY = clientY;
-          offsetY = clientY - rect.top;
-
-          placeholder = document.createElement('div');
-          placeholder.className = 'player-drag-placeholder';
-          placeholder.style.height = `${rect.height}px`;
-
-          ghost = row.cloneNode(true);
-          ghost.className = 'player-drag-row player-drag-ghost';
-          ghost.style.width = `${rect.width}px`;
-          ghost.style.left = `${rect.left}px`;
-          ghost.style.top = `${rect.top}px`;
-          document.body.appendChild(ghost);
-
-          row.parentNode.replaceChild(placeholder, row);
-          if (navigator.vibrate) navigator.vibrate(14);
-        };
-
-        const finishDrag = () => {
-          clearTimeout(holdTimer);
-          if (!dragActive) return;
-          dragActive = false;
-          if (ghost) ghost.remove();
-          if (placeholder) placeholder.remove();
-          ghost = null;
-          placeholder = null;
-          saveSettings();
-          refreshPlayersList();
-        };
-
-        row.addEventListener('pointerdown', (e) => {
-          if (e.target.closest('button')) return;
-          const isGrip = Boolean(e.target.closest('[data-drag-grip]'));
-          const y0 = e.clientY;
-          startY = y0;
-          if (isGrip) {
-            e.preventDefault();
-            try { row.setPointerCapture(e.pointerId); } catch {}
-            beginDrag(y0);
-          } else {
-            holdTimer = setTimeout(() => {
-              try { row.setPointerCapture(e.pointerId); } catch {}
-              beginDrag(y0);
-            }, 160);
-          }
-        });
-
-        row.addEventListener('pointermove', (e) => {
+        const onWindowMove = (e) => {
           if (!dragActive) {
-            if (holdTimer && Math.abs(e.clientY - startY) > 10) clearTimeout(holdTimer);
+            if (holdTimer && Math.abs(e.clientY - startY) > 10) {
+              clearTimeout(holdTimer);
+              holdTimer = null;
+              window.removeEventListener('pointermove', onWindowMove);
+              window.removeEventListener('pointerup', onWindowEnd);
+              window.removeEventListener('pointercancel', onWindowEnd);
+            }
             return;
           }
           e.preventDefault();
           const dy = e.clientY - startY;
-          ghost.style.transform = `translate3d(0, ${dy}px, 0) scale(1.02)`;
+          if (ghost) ghost.style.transform = `translate3d(0, ${dy}px, 0) scale(1.02)`;
 
-          // Gentle auto-scroll when near top/bottom of listBox
           const lbRect = listBox.getBoundingClientRect();
           if (e.clientY < lbRect.top + 32) listBox.scrollTop -= 8;
           else if (e.clientY > lbRect.bottom - 32) listBox.scrollTop += 8;
 
-          // Find target index by midpoint comparison
-          const siblings = [...listBox.children].filter((c) => c !== placeholder);
+          const siblings = [...listBox.children].filter((c) => c !== row);
           let targetIdx = siblings.length;
           for (let i = 0; i < siblings.length; i++) {
             const r = siblings[i].getBoundingClientRect();
@@ -494,14 +449,63 @@ function renderSetup() {
             const [moved] = savedNames.splice(currentIdx, 1);
             savedNames.splice(targetIdx, 0, moved);
             currentIdx = targetIdx;
-            if (targetIdx >= siblings.length) listBox.appendChild(placeholder);
-            else listBox.insertBefore(placeholder, siblings[targetIdx]);
+            if (targetIdx >= siblings.length) listBox.appendChild(row);
+            else listBox.insertBefore(row, siblings[targetIdx]);
             SND.tap();
           }
-        });
+        };
 
-        row.addEventListener('pointerup', finishDrag);
-        row.addEventListener('pointercancel', finishDrag);
+        const onWindowEnd = () => {
+          clearTimeout(holdTimer);
+          holdTimer = null;
+          window.removeEventListener('pointermove', onWindowMove);
+          window.removeEventListener('pointerup', onWindowEnd);
+          window.removeEventListener('pointercancel', onWindowEnd);
+          window.removeEventListener('blur', onWindowEnd);
+          document.querySelectorAll('.player-drag-ghost').forEach((g) => g.remove());
+          row.classList.remove('is-drag-placeholder');
+          if (!dragActive) return;
+          dragActive = false;
+          ghost = null;
+          saveSettings();
+          refreshPlayersList();
+        };
+
+        const beginDrag = (clientY) => {
+          document.querySelectorAll('.player-drag-ghost').forEach((g) => g.remove());
+          dragActive = true;
+          const rect = row.getBoundingClientRect();
+          startY = clientY;
+
+          ghost = row.cloneNode(true);
+          ghost.className = 'player-drag-row player-drag-ghost';
+          ghost.style.width = `${rect.width}px`;
+          ghost.style.left = `${rect.left}px`;
+          ghost.style.top = `${rect.top}px`;
+          document.body.appendChild(ghost);
+
+          row.classList.add('is-drag-placeholder');
+          if (navigator.vibrate) navigator.vibrate(14);
+        };
+
+        row.addEventListener('pointerdown', (e) => {
+          if (e.target.closest('button') || dragActive) return;
+          const isGrip = Boolean(e.target.closest('[data-drag-grip]'));
+          const y0 = e.clientY;
+          startY = y0;
+          window.addEventListener('pointermove', onWindowMove, { passive: false });
+          window.addEventListener('pointerup', onWindowEnd);
+          window.addEventListener('pointercancel', onWindowEnd);
+          window.addEventListener('blur', onWindowEnd);
+          if (isGrip) {
+            e.preventDefault();
+            beginDrag(y0);
+          } else {
+            holdTimer = setTimeout(() => {
+              beginDrag(y0);
+            }, 150);
+          }
+        });
       });
 
       listBox.querySelectorAll('[data-ed-player]').forEach((b) => {
@@ -756,7 +760,7 @@ function renderNight() {
     return `
       <div class="card">
         <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
-          <div class="role-icon-box team-ind ${roleAnimClass(roleKey)}">${ROLE_ICONS[roleKey] || UI_ICONS.moon}</div>
+          <div class="role-icon-box team-ind">${ROLE_ICONS[roleKey] || UI_ICONS.moon}</div>
           <div style="flex:1;">
             <div style="font-weight:800;">${title} ${optional ? '<span class="badge">اختياري</span>' : ''}</div>
             <div class="screen-sub">${sub}</div>
@@ -789,7 +793,7 @@ function renderNight() {
     cardsHtml += `
       <div class="card">
         <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
-          <div class="role-icon-box team-civ anim-witch-bubbles">${ROLE_ICONS.witch}</div>
+          <div class="role-icon-box team-civ">${ROLE_ICONS.witch}</div>
           <div><div style="font-weight:800;">الساحرة <span class="badge">اختياري</span></div><div class="screen-sub">جرعة واحدة لكل نوع</div></div>
         </div>
         <div class="grid-2" style="margin-bottom:10px;">
