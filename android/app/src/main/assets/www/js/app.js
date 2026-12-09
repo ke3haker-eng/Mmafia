@@ -1443,12 +1443,11 @@ window.handleAndroidBack = () => {
 
 function playSplash() {
   const splashEl = document.getElementById('s-splash');
-  const placedEyes = UI_ICONS.blinkEyes.replace('class="splash-eyes-svg"', 'class="splash-eyes-placed"');
   splashEl.innerHTML = `
-    <div style="visibility:hidden;">${topBarHtml(false)}</div>
+    <div class="topbar" style="visibility:hidden;pointer-events:none;width:100%;"><span class="circle-btn"></span></div>
     <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:12px 4px;width:100%;">
       <div class="hero-emblem-transparent" style="animation:none;">
-        ${placedEyes}
+        ${UI_ICONS.blinkEyes}
       </div>
       <div style="visibility:hidden;width:100%;display:flex;flex-direction:column;align-items:center;pointer-events:none;">
         <p class="screen-sub" style="font-size:0.98rem;max-width:320px;margin:0 0 26px;">
