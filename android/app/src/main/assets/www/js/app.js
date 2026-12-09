@@ -18,7 +18,7 @@ import {
 
 const LS_KEY = 'mafia_v15_settings';
 let G = createInitialGame();
-let savedNames = ['خالد', 'أحمد', 'سارة', 'محمد', 'فاطمة', 'عمر', 'ياسر', 'ليلى'];
+let savedNames = [];
 let theme = 'dark';
 let soundEnabled = true;
 let keepScreenOn = false;
@@ -183,7 +183,7 @@ function loadSettings() {
     const raw = localStorage.getItem(LS_KEY);
     if (!raw) return;
     const s = JSON.parse(raw);
-    if (Array.isArray(s.names) && s.names.length >= 3) savedNames = s.names;
+    if (Array.isArray(s.names)) savedNames = s.names;
     if (s.roles) Object.assign(G.roles, s.roles);
     if (s.mayorVoteWeight) G.mayorVoteWeight = Math.max(2, Math.min(5, Number(s.mayorVoteWeight)));
     if (s.theme === 'light' || s.theme === 'dark') theme = s.theme;
@@ -494,7 +494,9 @@ function renderSetup() {
       G.playerCount = savedNames.length;
       countLbl.textContent = `${savedNames.length} / 30`;
       nextBtn.disabled = !(savedNames.length >= 5 && savedNames.length <= 30);
-      listBox.innerHTML = savedNames
+      listBox.innerHTML = savedNames.length === 0
+        ? '<div class="screen-sub" style="text-align:center;padding:24px 10px;">لا يوجد لاعبون بعد — اكتب الاسم واضغط إضافة</div>'
+        : savedNames
         .map(
           (n, idx) => `
           <div class="player-drag-row" data-row-idx="${idx}">
