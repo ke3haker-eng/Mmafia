@@ -1007,7 +1007,7 @@ function renderDay() {
           ${ROLE_ICONS[a.icon] || UI_ICONS[a.icon] || UI_ICONS.alert}
           <span>${a.title}</span>
         </div>
-        <div style="font-size:0.88rem;color:var(--text2);">${a.text}</div>
+        <div class="announcement-body">${a.text}</div>
       </div>`
       )
       .join('')}
