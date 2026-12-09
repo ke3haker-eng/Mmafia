@@ -11,8 +11,8 @@ android {
         applicationId = "com.yaso.mafia"
         minSdk = 24
         targetSdk = 35
-        versionCode = 118
-        versionName = "1.7.0"
+        versionCode = 119
+        versionName = "1.7.1"
     }
 
     signingConfigs {
@@ -56,4 +56,25 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.webkit:webkit:1.12.1")
+}
+
+tasks.register("fetchRubikFont") {
+    val outFile = file("src/main/assets/www/assets/fonts/Rubik.ttf")
+    outputs.file(outFile)
+    doLast {
+        if (!outFile.exists() || outFile.length() < 10_000L) {
+            outFile.parentFile.mkdirs()
+            val url = java.net.URI("https://raw.githubusercontent.com/google/fonts/main/ofl/rubik/Rubik%5Bwght%5D.ttf").toURL()
+            url.openStream().use { input ->
+                outFile.outputStream().use { output ->
+                    input.copyTo(output)
+                }
+            }
+            println("Downloaded Rubik.ttf (" + outFile.length() + " bytes)")
+        }
+    }
+}
+
+tasks.named("preBuild") {
+    dependsOn("fetchRubikFont")
 }
