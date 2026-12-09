@@ -55,7 +55,7 @@ html, body {
   padding: 0;
   background: var(--bg);
   color: var(--text);
-  font-family: system-ui, -apple-system, "Segoe UI", Tahoma, Arial, sans-serif;
+  font-family: "Cairo", "Noto Sans Arabic", system-ui, -apple-system, "Segoe UI", Tahoma, Arial, sans-serif;
   line-height: 1.6;
   min-height: 100vh;
 }
@@ -603,25 +603,25 @@ html, body {
 .eye-shape {
   transform-box: fill-box;
   transform-origin: center;
-  animation: eyeBlink 1.7s ease-in-out forwards;
+  animation: eyeBlink 1.9s ease-in-out forwards;
 }
 
 @keyframes eyeBlink {
-  0% { opacity: 0; transform: scaleY(0.1); }
-  18% { opacity: 1; transform: scaleY(1); }
-  36% { transform: scaleY(0.08); }
-  50% { transform: scaleY(1); }
-  72% { transform: scaleY(0.08); }
-  86% { opacity: 1; transform: scaleY(1); }
-  100% { opacity: 0.9; transform: scaleY(1); }
+  0%, 52% { opacity: 1; transform: scaleY(1); }
+  57% { transform: scaleY(0.08); }
+  62% { transform: scaleY(1); }
+  69% { transform: scaleY(0.08); }
+  74% { opacity: 1; transform: scaleY(1); }
+  100% { opacity: 0.95; transform: scaleY(1); }
 }
 
 /* Transparent Hero Emblem (zero box!) */
 .hero-emblem-transparent {
   position: relative;
-  width: 175px;
-  height: 175px;
-  margin: 0 auto 12px;
+  width: 235px;
+  max-width: 72vw;
+  height: 235px;
+  margin: 0 auto 10px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -883,4 +883,57 @@ html, body {
   0% { opacity: 0; transform: translateY(16px) scale(0.6); }
   35% { opacity: 0.85; }
   100% { opacity: 0; transform: translateY(-28px) scale(1.1); }
+}
+
+/* About Us Screen */
+.about-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 5px;
+  margin-bottom: 18px;
+}
+
+.about-tab {
+  border: none;
+  background: transparent;
+  color: var(--text2);
+  font-family: inherit;
+  font-weight: 800;
+  font-size: 0.8rem;
+  padding: 10px 6px;
+  border-radius: 12px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.about-tab.active {
+  background: linear-gradient(135deg, var(--amber), var(--amber2));
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(245, 124, 0, 0.3);
+}
+
+.about-avatar {
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  border: 3px solid var(--amber);
+  overflow: hidden;
+  margin: 0 auto 14px;
+  box-shadow: 0 8px 22px rgba(255, 167, 38, 0.25);
+  background: #f8fafc;
+}
+
+.about-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }

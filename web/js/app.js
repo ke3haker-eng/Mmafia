@@ -97,7 +97,7 @@ const SND = {
       bass.stop(now + 1.85);
 
       // Soft blink pulse synced at ~0.62s and ~1.25s
-      [0.62, 1.25].forEach((offset) => {
+      [1.06, 1.30].forEach((offset) => {
         const p = ctx.createOscillator();
         const pg = ctx.createGain();
         p.type = 'triangle';
@@ -306,10 +306,9 @@ function renderWelcome() {
     ${topBarHtml(false)}
     <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:12px 4px;">
       <div class="hero-emblem-transparent">
-        <img src="./assets/hero-emblem.png" alt="MAFIA" />
+        <img src="./assets/hero-emblem.png" alt="المافيا" />
       </div>
       <div class="welcome-stagger" style="width:100%;display:flex;flex-direction:column;align-items:center;">
-        <h1 style="font-size:2.6rem;font-weight:900;margin:0 0 8px;">المافيا</h1>
         <p class="screen-sub" style="font-size:0.98rem;max-width:320px;margin:0 0 26px;">
           اسأل، استنتج، واكتشف المافيا قبل أن تبتلع المدينة!
         </p>
@@ -320,7 +319,7 @@ function renderWelcome() {
 
         <div class="grid-2" style="width:100%;">
           <button class="btn btn-secondary" id="btn-show-rules">${UI_ICONS.book} شرح اللعبة</button>
-          <button class="btn btn-secondary" id="btn-show-roles">${UI_ICONS.info} الأدوار (20)</button>
+          <button class="btn btn-secondary" id="btn-show-about">${UI_ICONS.info} من نحن</button>
         </div>
       </div>
     </div>
@@ -337,9 +336,114 @@ function renderWelcome() {
     SND.tap();
     openRulesModal(false);
   };
-  document.getElementById('btn-show-roles').onclick = () => {
+  document.getElementById('btn-show-about').onclick = () => {
     SND.tap();
-    openRulesModal(true);
+    aboutTab = 'dev';
+    goTo('s-about');
+    renderAbout();
+  };
+}
+
+
+let aboutTab = 'dev';
+function renderAbout() {
+  const el = document.getElementById('s-about');
+  let bodyHtml = '';
+  if (aboutTab === 'dev') {
+    bodyHtml = `
+      <div class="card" style="text-align:center;padding:24px 18px;">
+        <div class="about-avatar">
+          <img src="./assets/app-icon.png" alt="شعار المافيا" />
+        </div>
+        <h3 style="margin:0 0 4px;font-size:1.35rem;font-weight:900;">محمد ياسين</h3>
+        <div style="color:var(--amber);font-weight:800;font-size:0.95rem;margin-bottom:14px;">مطور عربي</div>
+        <p class="screen-sub" style="font-size:0.92rem;line-height:1.8;margin:0 0 8px;">
+          أطوّر ألعاباً وتطبيقات عربية بتجارب بسيطة وممتعة.
+        </p>
+        <p class="screen-sub" style="font-size:0.92rem;line-height:1.8;margin:0 0 20px;">
+          صمّمت «المافيا» لتجمع الأصدقاء في لعبة ذكاء وخداع جماعية على جوال واحد.
+        </p>
+        <button class="btn btn-amber" id="btn-about-contact" style="max-width:220px;margin:0 auto;">
+          ${UI_ICONS.check} تواصل معي
+        </button>
+      </div>
+    `;
+  } else {
+    const isBug = aboutTab === 'bug';
+    bodyHtml = `
+      <div class="card" style="padding:18px;">
+        <h3 style="margin:0 0 8px;font-size:1.05rem;">${isBug ? 'أبلغ عن مشكلة' : 'اقترح فكرة جديدة'}</h3>
+        <p class="screen-sub" style="margin:0 0 12px;">
+          ${isBug ? 'صف المشكلة التي واجهتك وسيتم نسخ رسالتك لإرسالها للمطور.' : 'شاركنا فكرتك أو الدور الذي تتمنى إضافته في التحديث القادم.'}
+        </p>
+        <textarea class="player-input" id="about-msg" rows="4" style="width:100%;resize:none;margin-bottom:12px;" placeholder="${isBug ? 'اكتب تفاصيل المشكلة هنا...' : 'اكتب اقتراحك هنا...'}"></textarea>
+        <button class="btn btn-amber" id="btn-about-send">${UI_ICONS.check} نسخ وإرسال الرسالة</button>
+      </div>
+    `;
+  }
+
+  el.innerHTML = `
+    ${topBarHtml(true)}
+    <h2 class="screen-title" style="text-align:center;margin-bottom:14px;font-size:1.7rem;">من نحن</h2>
+
+    <div class="about-tabs">
+      <button class="about-tab ${aboutTab === 'dev' ? 'active' : ''}" data-atab="dev">
+        ${UI_ICONS.user}
+        <span>المطور</span>
+      </button>
+      <button class="about-tab ${aboutTab === 'idea' ? 'active' : ''}" data-atab="idea">
+        ${UI_ICONS.info}
+        <span>اقترح فكرة</span>
+      </button>
+      <button class="about-tab ${aboutTab === 'bug' ? 'active' : ''}" data-atab="bug">
+        ${UI_ICONS.skull}
+        <span>أبلغ عن مشكلة</span>
+      </button>
+    </div>
+
+    ${bodyHtml}
+
+    <button class="btn btn-secondary" id="btn-about-home" style="margin-top:8px;">
+      ${UI_ICONS.home} العودة إلى الصفحة الرئيسية
+    </button>
+  `;
+
+  bindTopBar();
+  el.querySelectorAll('[data-atab]').forEach((b) => {
+    b.onclick = () => {
+      SND.tap();
+      aboutTab = b.dataset.atab;
+      renderAbout();
+    };
+  });
+  const cBtn = document.getElementById('btn-about-contact');
+  if (cBtn) {
+    cBtn.onclick = () => {
+      SND.tap();
+      aboutTab = 'idea';
+      renderAbout();
+    };
+  }
+  const sBtn = document.getElementById('btn-about-send');
+  if (sBtn) {
+    sBtn.onclick = () => {
+      const txt = (document.getElementById('about-msg')?.value || '').trim();
+      if (!txt) {
+        showToast('اكتب رسالتك أولاً');
+        return;
+      }
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(txt).catch(() => {});
+      }
+      SND.win();
+      showToast('تم نسخ رسالتك بنجاح! شكراً لتواصلك');
+      document.getElementById('about-msg').value = '';
+    };
+  }
+  document.getElementById('btn-about-home').onclick = () => {
+    SND.tap();
+    goTo('s-welcome');
+    renderWelcome();
   };
 }
 
@@ -1328,7 +1432,7 @@ window.handleAndroidBack = () => {
     return true;
   }
   if (currentScreen === 's-welcome' || currentScreen === 's-splash') return false;
-  if (currentScreen === 's-setup' || currentScreen === 's-gameover') {
+  if (currentScreen === 's-setup' || currentScreen === 's-gameover' || currentScreen === 's-about') {
     goTo('s-welcome');
     renderWelcome();
     return true;
@@ -1345,7 +1449,7 @@ function playSplash() {
   setTimeout(() => {
     goTo('s-welcome');
     renderWelcome();
-  }, 1900);
+  }, 1950);
 }
 
 loadSettings();
