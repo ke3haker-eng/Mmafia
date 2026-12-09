@@ -650,9 +650,9 @@ body.theme-light .announcement.info strong { color: #075985; background: rgba(56
 
 .splash-eyes-placed {
   position: absolute;
-  left: 41%;
-  top: 35.8%;
-  width: 22.5%;
+  left: 35%;
+  top: 37.4%;
+  width: 29.5%;
   height: auto;
   filter: drop-shadow(0 0 10px rgba(255, 193, 69, 0.85));
 }
@@ -677,16 +677,21 @@ body.theme-light .announcement.info strong { color: #075985; background: rgba(56
 }
 
 /* Transparent Hero Emblem (zero box!) */
+@keyframes heroFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
 .hero-emblem-transparent {
   position: relative;
-  width: 265px;
-  max-width: 76vw;
-  height: 260px;
-  margin: 0 auto 10px;
+  width: 226px;
+  max-width: 68vw;
+  aspect-ratio: 513 / 600;
+  margin: 0 auto 12px;
   display: flex;
   align-items: center;
   justify-content: center;
-  animation: splashIntro 0.8s cubic-bezier(0.22, 1, 0.36, 1) forwards, idleFloat 4s ease-in-out 0.9s infinite;
+  animation: heroFadeIn 0.55s ease-out forwards;
 }
 
 .hero-emblem-transparent img {
