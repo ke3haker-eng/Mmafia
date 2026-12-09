@@ -648,6 +648,19 @@ body.theme-light .announcement.info strong { color: #075985; background: rgba(56
   filter: drop-shadow(0 0 14px rgba(255, 255, 255, 0.35));
 }
 
+.splash-eyes-placed {
+  position: absolute;
+  left: 41%;
+  top: 35.8%;
+  width: 22.5%;
+  height: auto;
+  filter: drop-shadow(0 0 10px rgba(255, 193, 69, 0.85));
+}
+
+.splash-eyes-placed .eye-shape {
+  fill: #fff7d6;
+}
+
 .eye-shape {
   transform-box: fill-box;
   transform-origin: center;
@@ -666,9 +679,9 @@ body.theme-light .announcement.info strong { color: #075985; background: rgba(56
 /* Transparent Hero Emblem (zero box!) */
 .hero-emblem-transparent {
   position: relative;
-  width: 235px;
-  max-width: 72vw;
-  height: 235px;
+  width: 265px;
+  max-width: 76vw;
+  height: 260px;
   margin: 0 auto 10px;
   display: flex;
   align-items: center;

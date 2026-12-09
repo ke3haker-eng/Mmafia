@@ -1443,7 +1443,25 @@ window.handleAndroidBack = () => {
 
 function playSplash() {
   const splashEl = document.getElementById('s-splash');
-  splashEl.innerHTML = UI_ICONS.blinkEyes;
+  const placedEyes = UI_ICONS.blinkEyes.replace('class="splash-eyes-svg"', 'class="splash-eyes-placed"');
+  splashEl.innerHTML = `
+    <div style="visibility:hidden;">${topBarHtml(false)}</div>
+    <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:12px 4px;width:100%;">
+      <div class="hero-emblem-transparent" style="animation:none;">
+        ${placedEyes}
+      </div>
+      <div style="visibility:hidden;width:100%;display:flex;flex-direction:column;align-items:center;pointer-events:none;">
+        <p class="screen-sub" style="font-size:0.98rem;max-width:320px;margin:0 0 26px;">
+          اسأل، استنتج، واكتشف المافيا قبل أن تبتلع المدينة!
+        </p>
+        <button class="btn btn-amber" style="margin-bottom:12px;">${UI_ICONS.play} ابدأ اللعب</button>
+        <div class="grid-2" style="width:100%;">
+          <button class="btn btn-secondary">${UI_ICONS.book} شرح اللعبة</button>
+          <button class="btn btn-secondary">${UI_ICONS.info} من نحن</button>
+        </div>
+      </div>
+    </div>
+  `;
   goTo('s-splash');
   SND.splashMystery();
   setTimeout(() => {
