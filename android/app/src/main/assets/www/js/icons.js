@@ -31,9 +31,9 @@ export const UI_ICONS = {
   down: svgWrap(`<polyline points="6 9 12 15 18 9"/>`),
   edit: svgWrap(`<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>`),
   grip: svgWrap(`<circle cx="9" cy="6" r="1.3" fill="currentColor" stroke="none"/><circle cx="15" cy="6" r="1.3" fill="currentColor" stroke="none"/><circle cx="9" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="1.3" fill="currentColor" stroke="none"/><circle cx="9" cy="18" r="1.3" fill="currentColor" stroke="none"/><circle cx="15" cy="18" r="1.3" fill="currentColor" stroke="none"/>`),
-  blinkEyes: `<svg class="splash-eyes-exact" viewBox="0 0 516 600" fill="none" aria-hidden="true">
-    <path class="eye-shape" d="M186 227 Q208 231 225 241 Q205 244 191 237 Z" fill="#fff7d6"/>
-    <path class="eye-shape" d="M327 227 Q305 231 285 241 Q306 244 321 237 Z" fill="#fff7d6"/>
+  blinkEyes: `<svg class="splash-eyes-exact" viewBox="0 0 600 600" fill="none" aria-hidden="true">
+    <path class="eye-shape" d="M244 251 Q259 255 274 262 Q259 265 248 259 Z" fill="#fff7d6"/>
+    <path class="eye-shape" d="M356 250 Q340 254 325 262 Q340 265 352 259 Z" fill="#fff7d6"/>
   </svg>`,
   close: svgWrap(`<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>`),
   gavel: svgWrap(`<path d="M14 13l-8.5 8.5a2.12 2.12 0 1 1-3-3L11 10"/><path d="M16 16l6-6"/><path d="M8 8l6-6"/><path d="M9 7l8 8"/><path d="M21 11l-8-8"/>`)

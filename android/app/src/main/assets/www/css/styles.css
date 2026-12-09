@@ -681,7 +681,7 @@ body.theme-light .announcement.info strong { color: #075985; background: rgba(56
   position: relative;
   width: 226px;
   max-width: 68vw;
-  aspect-ratio: 516 / 600;
+  aspect-ratio: 600 / 600;
   margin: 0 auto 12px;
   display: flex;
   align-items: center;
