@@ -306,7 +306,8 @@ function renderWelcome() {
     ${topBarHtml(false)}
     <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:12px 4px;">
       <div class="hero-emblem-transparent">
-        <img src="./assets/hero-emblem.png" alt="المافيا" />
+        <img class="splash-eyes-underlay" src="./assets/splash-eyes.png" alt="" />
+        <img class="hero-fade-overlay" src="./assets/hero-emblem.png" alt="المافيا" />
       </div>
       <div class="welcome-stagger" style="width:100%;display:flex;flex-direction:column;align-items:center;">
         <p class="screen-sub" style="font-size:0.98rem;max-width:320px;margin:0 0 26px;">
@@ -1442,6 +1443,8 @@ window.handleAndroidBack = () => {
 };
 
 function playSplash() {
+  const preloadHero = new Image();
+  preloadHero.src = './assets/hero-emblem.png';
   const splashEl = document.getElementById('s-splash');
   splashEl.innerHTML = `
     <div class="topbar" style="visibility:hidden;pointer-events:none;width:100%;"><span class="circle-btn"></span></div>
