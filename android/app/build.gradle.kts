@@ -1,3 +1,5 @@
+import java.net.URI
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -11,8 +13,8 @@ android {
         applicationId = "com.yaso.mafia"
         minSdk = 24
         targetSdk = 35
-        versionCode = 119
-        versionName = "1.7.1"
+        versionCode = 120
+        versionName = "1.7.2"
     }
 
     signingConfigs {
@@ -64,7 +66,7 @@ tasks.register("fetchRubikFont") {
     doLast {
         if (!outFile.exists() || outFile.length() < 10_000L) {
             outFile.parentFile.mkdirs()
-            val url = java.net.URI("https://raw.githubusercontent.com/google/fonts/main/ofl/rubik/Rubik%5Bwght%5D.ttf").toURL()
+            val url = URI("https://raw.githubusercontent.com/google/fonts/main/ofl/rubik/Rubik%5Bwght%5D.ttf").toURL()
             url.openStream().use { input ->
                 outFile.outputStream().use { output ->
                     input.copyTo(output)
