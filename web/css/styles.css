@@ -65,7 +65,7 @@ html, body {
   padding: 0;
   background: var(--bg);
   color: var(--text);
-  font-family: "Cairo", "Noto Sans Arabic", system-ui, -apple-system, "Segoe UI", Tahoma, Arial, sans-serif;
+  font-family: "Rubik", "Noto Sans Arabic", system-ui, -apple-system, "Segoe UI", Tahoma, Arial, sans-serif;
   line-height: 1.6;
   min-height: 100vh;
 }
@@ -138,14 +138,16 @@ html, body {
 }
 
 .screen-title {
-  font-size: 1.35rem;
-  font-weight: 800;
+  font-size: 1.45rem;
+  font-weight: 900;
   margin: 0;
 }
 
 .screen-sub {
-  font-size: 0.85rem;
+  font-size: 0.84rem;
+  font-weight: 400;
   color: var(--text3);
+  line-height: 1.6;
 }
 
 /* Top Progress Bar */
