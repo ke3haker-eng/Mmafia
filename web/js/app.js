@@ -1447,7 +1447,7 @@ function playSplash() {
     <div class="topbar" style="visibility:hidden;pointer-events:none;width:100%;"><span class="circle-btn"></span></div>
     <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:12px 4px;width:100%;">
       <div class="hero-emblem-transparent" style="animation:none;">
-        ${UI_ICONS.blinkEyes}
+        <img class="splash-eyes-exact eye-shape" src="./assets/splash-eyes.png" alt="" />
       </div>
       <div style="visibility:hidden;width:100%;display:flex;flex-direction:column;align-items:center;pointer-events:none;">
         <p class="screen-sub" style="font-size:0.98rem;max-width:320px;margin:0 0 26px;">

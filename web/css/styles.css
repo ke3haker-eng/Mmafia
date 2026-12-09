@@ -657,8 +657,7 @@ body.theme-light .announcement.info strong { color: #075985; background: rgba(56
 }
 
 .eye-shape {
-  transform-box: fill-box;
-  transform-origin: center;
+  transform-origin: 50% 42.75%;
   animation: eyeBlink 1.9s ease-in-out forwards;
 }
 
@@ -679,8 +678,8 @@ body.theme-light .announcement.info strong { color: #075985; background: rgba(56
 
 .hero-emblem-transparent {
   position: relative;
-  width: 226px;
-  max-width: 68vw;
+  width: 280px;
+  max-width: 80vw;
   aspect-ratio: 600 / 600;
   margin: 0 auto 12px;
   display: flex;
