@@ -13,8 +13,8 @@ android {
         applicationId = "com.yaso.mafia"
         minSdk = 24
         targetSdk = 35
-        versionCode = 120
-        versionName = "1.7.2"
+        versionCode = 122
+        versionName = "1.8.1"
     }
 
     signingConfigs {

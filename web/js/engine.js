@@ -274,10 +274,36 @@ export function resetNightActions(sniperUsed, witchReviveUsed, witchPoisonUsed, 
   };
 }
 
-export function shuffle(arr, rng = Math.random) {
+export function cryptoRandom() {
+  if (typeof globalThis !== 'undefined' && globalThis.crypto?.getRandomValues) {
+    const buf = new Uint32Array(2);
+    globalThis.crypto.getRandomValues(buf);
+    const high = buf[0] >>> 5;
+    const low = buf[1] >>> 6;
+    return (high * 67108864 + low) / 9007199254740992;
+  }
+  return Math.random();
+}
+
+function randomInt(maxExclusive, rng = cryptoRandom) {
+  if (maxExclusive <= 1) return 0;
+  if (rng === cryptoRandom && typeof globalThis !== 'undefined' && globalThis.crypto?.getRandomValues) {
+    const limit = Math.floor(0x100000000 / maxExclusive) * maxExclusive;
+    const buf = new Uint32Array(1);
+    let val;
+    do {
+      globalThis.crypto.getRandomValues(buf);
+      val = buf[0];
+    } while (val >= limit);
+    return val % maxExclusive;
+  }
+  return Math.floor(rng() * maxExclusive);
+}
+
+export function shuffle(arr, rng = cryptoRandom) {
   const copy = [...arr];
   for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
+    const j = randomInt(i + 1, rng);
     [copy[i], copy[j]] = [copy[j], copy[i]];
   }
   return copy;
@@ -301,7 +327,7 @@ export function validateSetup(playerCount, roles) {
   return { ok: true, civilians, error: null };
 }
 
-export function assignPlayersAndStart(G, names, rng = Math.random) {
+export function assignPlayersAndStart(G, names, rng = cryptoRandom) {
   const validation = validateSetup(G.playerCount, G.roles);
   if (!validation.ok) return { ok: false, error: validation.error };
 
@@ -311,16 +337,22 @@ export function assignPlayersAndStart(G, names, rng = Math.random) {
     G.players.push({ name: cleanName, role: 'civilian', alive: true });
   }
 
-  const indices = shuffle([...Array(G.playerCount).keys()], rng);
-  let ptr = 0;
+  const rolePool = [];
   for (const k of Object.keys(G.roles)) {
     if (k === 'civilian') continue;
     const count = G.roles[k] || 0;
     for (let j = 0; j < count; j++) {
-      if (ptr < indices.length) {
-        G.players[indices[ptr++]].role = k;
-      }
+      rolePool.push(k);
     }
+  }
+  while (rolePool.length < G.playerCount) {
+    rolePool.push('civilian');
+  }
+
+  const shuffledRoles = shuffle(rolePool, rng);
+  const shuffledIndices = shuffle([...Array(G.playerCount).keys()], rng);
+  for (let i = 0; i < G.playerCount; i++) {
+    G.players[shuffledIndices[i]].role = shuffledRoles[i];
   }
 
   G.loverPairs = [];
@@ -375,7 +407,7 @@ export function applyLovers(G, deadPlayer, anns) {
   }
 }
 
-export function resolveNight(G, rng = Math.random) {
+export function resolveNight(G, rng = cryptoRandom) {
   const anns = [];
   const na = G.nightActions;
 

@@ -13,7 +13,9 @@ import {
   applyLovers,
   checkWin,
   computeVoteTally,
-  resolveExecutionVotes
+  resolveExecutionVotes,
+  applyLovers,
+  transferMafiaRole
 } from './engine.js';
 
 const LS_KEY = 'mafia_v15_settings';
@@ -830,7 +832,7 @@ function renderReveal() {
                ${showGmNote ? `<div class="warn-box" style="margin:12px 0 0;"><div class="warn-icon-pill">${UI_ICONS.alert}</div><div style="text-align:start;">${r.gmOnly}</div></div>` : ''}
              </div>
              <button class="btn btn-secondary" id="btn-hide-pass">
-               ${nextPlayer ? `أخفِ البطاقة ومرّر الهاتف إلى ${esc(nextPlayer.name)}` : 'ابدأ الليلة الأولى'}
+               ${nextPlayer ? `أخفِ البطاقة ومرّر الهاتف إلى ${esc(nextPlayer.name)}` : 'الانتقال إلى صفحة التعارف'}
              </button>`
       }
     </div>
@@ -847,12 +849,187 @@ function renderReveal() {
     G.revealIndex++;
     G.cardShown = false;
     if (G.revealIndex >= G.players.length) {
-      goTo('s-night');
-      renderNight();
+      G.activeVoterIdx = null;
+      G.votesByVoter = {};
+      goTo('s-intro');
+      renderIntro();
     } else {
       renderReveal();
     }
   });
+}
+
+/* ── INTRO / TAARUF SCREEN (BEFORE NIGHT 1) ── */
+function renderIntro() {
+  const el = document.getElementById('s-intro');
+  const aliveIndices = G.players.map((p, i) => (p.alive ? i : -1)).filter((i) => i >= 0);
+  const mayorAlive = aliveIndices.some((i) => G.players[i].role === 'mayor');
+  const { counts, votersFor } = computeVoteTally(G);
+  const maxVoteCount = Math.max(0, ...aliveIndices.map((i) => counts[i] || 0));
+
+  if (G.activeVoterIdx === null || !G.players[G.activeVoterIdx]?.alive) {
+    G.activeVoterIdx = aliveIndices.find((i) => G.votesByVoter[i] === undefined) ?? aliveIndices[0] ?? null;
+  }
+  const activeVoter = G.activeVoterIdx !== null ? G.players[G.activeVoterIdx] : null;
+  const hasAnyVotes = Object.keys(G.votesByVoter || {}).length > 0;
+
+  el.innerHTML = `
+    ${topBarHtml(true)}
+    <div style="text-align:center;margin-bottom:14px;">
+      <div class="hero-icon-box">${UI_ICONS.users}</div>
+      <h2 class="screen-title">صفحة التعارف</h2>
+      <div class="screen-sub">المرحلة التمهيدية قبل بدء الليلة الأولى</div>
+    </div>
+
+    <div class="announcement neutral" style="margin-bottom:14px;">
+      <div style="display:flex;align-items:center;gap:8px;font-weight:800;margin-bottom:4px;">
+        ${UI_ICONS.info}
+        <span>تعارف وتبرير أمام الجميع</span>
+      </div>
+      <div class="announcement-body">
+        الآن كل شخص يعرّف عن نفسه ويبرّر موقفه. يمكنكم إجراء تصويت تمهيدي اختياري قبل الليل أو تخطيه مباشرة.
+      </div>
+    </div>
+
+    ${
+      mayorAlive && !G.mayorRevealed
+        ? `<div class="card" style="border-color:var(--amber-border);background:var(--amber-soft);display:flex;align-items:center;justify-content:space-between;gap:10px;">
+             <div>
+               <div style="font-weight:800;font-size:0.9rem;color:var(--amber);">صلاحية العمدة (سري)</div>
+               <div class="screen-sub">صوته حالياً = 1 حتى يكشف نفسه</div>
+             </div>
+             <button class="btn btn-amber" id="btn-intro-reveal-mayor" style="width:auto;padding:10px 14px;font-size:0.84rem;">كشف العمدة (+${G.mayorVoteWeight})</button>
+           </div>`
+        : ''
+    }
+
+    <div class="card">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+        <div style="font-weight:800;">جولة التصويت التمهيدية <span class="badge">اختياري</span></div>
+      </div>
+      <div style="font-weight:700;font-size:0.86rem;color:var(--text2);margin-bottom:8px;">1. اختر المصوّت:</div>
+      <div class="voter-bar">
+        ${aliveIndices
+          .map((i) => {
+            const p = G.players[i];
+            const isAct = G.activeVoterIdx === i;
+            const voted = G.votesByVoter[i] !== undefined;
+            return `
+              <button class="voter-chip ${isAct ? 'active-voter' : ''} ${voted ? 'has-voted' : ''}" data-intro-voter="${i}">
+                ${voted ? `<span style="color:var(--green);display:inline-flex;">${UI_ICONS.check}</span>` : ''}
+                <span>${esc(p.name)}</span>
+              </button>`;
+          })
+          .join('')}
+      </div>
+
+      ${
+        activeVoter
+          ? `<div style="font-weight:800;font-size:0.9rem;margin-bottom:10px;">
+               2. يصوّت <span style="color:var(--amber);">${esc(activeVoter.name)}</span> ضد:
+             </div>`
+          : ''
+      }
+
+      <div class="grid-2">
+        ${aliveIndices
+          .map((i) => {
+            const p = G.players[i];
+            const c = counts[i] || 0;
+            const isLeading = c > 0 && c === maxVoteCount;
+            const isCurrentPick = G.activeVoterIdx !== null && G.votesByVoter[G.activeVoterIdx] === i;
+            const vNames = (votersFor[i] || []).map((v) => (v.weight > 1 ? `${esc(v.name)} (×${v.weight})` : esc(v.name))).join('، ');
+            return `
+              <div class="suspect-card ${isLeading ? 'leading' : ''} ${isCurrentPick ? 'selected-target' : ''}" data-intro-suspect="${i}">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                  <span style="font-weight:800;">${esc(p.name)}</span>
+                  <span class="badge" style="${isLeading ? 'background:rgba(239,68,68,0.22);color:var(--red);' : ''}">${c}</span>
+                </div>
+                ${vNames ? `<div class="screen-sub" style="font-size:0.72rem;margin-top:4px;">${vNames}</div>` : ''}
+              </div>`;
+          })
+          .join('')}
+      </div>
+    </div>
+
+    <div id="intro-tie-box"></div>
+
+    <button class="btn btn-amber" id="btn-intro-exec" style="margin-bottom:10px;" ${!hasAnyVotes ? 'disabled' : ''}>
+      ${UI_ICONS.check} تأكيد تنفيذ الإعدام
+    </button>
+    <button class="btn btn-secondary" id="btn-intro-skip">
+      ${UI_ICONS.moon} تخطي التصويت والبدء بالليلة الأولى
+    </button>
+  `;
+
+  bindTopBar(() => confirmEndGame());
+  const revMayor = document.getElementById('btn-intro-reveal-mayor');
+  if (revMayor) {
+    revMayor.onclick = () => {
+      SND.reveal();
+      G.mayorRevealed = true;
+      renderIntro();
+    };
+  }
+  el.querySelectorAll('[data-intro-voter]').forEach((b) => {
+    b.onclick = () => {
+      SND.tap();
+      G.activeVoterIdx = Number(b.dataset.introVoter);
+      renderIntro();
+    };
+  });
+  el.querySelectorAll('[data-intro-suspect]').forEach((card) => {
+    card.onclick = () => {
+      if (G.activeVoterIdx === null) return;
+      SND.tap();
+      const targetIdx = Number(card.dataset.introSuspect);
+      if (G.votesByVoter[G.activeVoterIdx] === targetIdx) {
+        delete G.votesByVoter[G.activeVoterIdx];
+      } else {
+        G.votesByVoter[G.activeVoterIdx] = targetIdx;
+        const nextUnvoted = aliveIndices.find((idx) => idx !== G.activeVoterIdx && G.votesByVoter[idx] === undefined);
+        if (nextUnvoted !== undefined) G.activeVoterIdx = nextUnvoted;
+      }
+      renderIntro();
+    };
+  });
+
+  document.getElementById('btn-intro-exec').onclick = () => {
+    const res = resolveExecutionVotes(G);
+    if (res.status === 'none') return;
+    if (res.status === 'tie') {
+      SND.tap();
+      const tiedNames = res.leaders.map((idx) => esc(G.players[idx].name)).join(' و ');
+      document.getElementById('intro-tie-box').innerHTML = `
+        <div class="warn-box" style="margin-bottom:12px;">
+          <div class="warn-icon-pill">${UI_ICONS.alert}</div>
+          <div>
+            <strong>تعادل في الأصوات (${res.maxVotes} أصوات)</strong> بين ${tiedNames} — اطلب التبرير ويمكن للجميع تعديل تصويتهم الآن، أو اضغط تخطي للبدء بالليل.
+          </div>
+        </div>`;
+      return;
+    }
+
+    SND.death();
+    const targetIdx = res.targetIdx;
+    const target = G.players[targetIdx];
+    target.alive = false;
+    const extraNotes = [];
+    const loved = applyLovers(G, targetIdx);
+    if (loved) extraNotes.push(`مات <strong>${esc(loved.name)}</strong> حزناً على شريكه العاشق.`);
+    const inh = transferMafiaRole(G, target.role);
+    if (inh) extraNotes.push(`انتقلت صلاحية <strong>${ROLES[target.role]?.name}</strong> سراً إلى <strong>${esc(inh.name)}</strong>.`);
+    showExecutionReport(target, { extraNotes, fromIntro: true });
+  };
+
+  document.getElementById('btn-intro-skip').onclick = () => {
+    SND.tap();
+    G.votesByVoter = {};
+    G.activeVoterIdx = null;
+    G.round = 1;
+    goTo('s-night');
+    renderNight();
+  };
 }
 
 /* ── NIGHT ── */
@@ -1237,13 +1414,16 @@ function finalizeExecutionReport(target, extraNotes) {
 /* ── INTERACTIVE EXECUTION REPORT CARD BEFORE NIGHT ── */
 function showExecutionReport(target, opts = {}) {
   const el = document.getElementById('s-day');
+  goTo('s-day');
   const r = ROLES[target.role];
   const isMafia = MAFIA_ROLES.includes(target.role);
   const teamBadgeCls = isMafia ? 'badge-danger' : r.team === 'مدنيون' ? 'badge-ok' : 'badge-warn';
   const notes = opts.extraNotes || [];
   const win = checkWin(G);
 
-  const headline = opts.savedByLawyer
+  const headline = opts.kicked
+    ? 'تم إخراج اللاعب من اللعبة!'
+    : opts.savedByLawyer
     ? 'تدخّل محامي المافيا!'
     : opts.delayedByJudge
     ? 'أجّل القاضي الإعدام!'
@@ -1271,7 +1451,15 @@ function showExecutionReport(target, opts = {}) {
         )
         .join('')}
       <button class="btn btn-amber" id="btn-after-exec" style="margin-top:18px;">
-        ${win ? 'عرض النتيجة النهائية' : `${UI_ICONS.moon} ابدأ الليلة التالية`}
+        ${
+          win
+            ? 'عرض النتيجة النهائية'
+            : opts.fromIntro
+            ? `${UI_ICONS.moon} ابدأ الليلة الأولى`
+            : opts.kicked
+            ? 'متابعة اللعب'
+            : `${UI_ICONS.moon} ابدأ الليلة التالية`
+        }
       </button>
     </div>
   `;
@@ -1281,6 +1469,25 @@ function showExecutionReport(target, opts = {}) {
     SND.tap();
     if (win) {
       showGameOver(win.winner, win.player, win.lovers);
+      return;
+    }
+    if (opts.fromIntro) {
+      G.votesByVoter = {};
+      G.activeVoterIdx = null;
+      G.round = 1;
+      goTo('s-night');
+      renderNight();
+      return;
+    }
+    if (opts.kicked) {
+      G.votesByVoter = {};
+      G.activeVoterIdx = null;
+      const ret = opts.returnScreen || 's-day';
+      goTo(ret);
+      if (ret === 's-intro') renderIntro();
+      else if (ret === 's-night') renderNight();
+      else if (ret === 's-day') renderDay();
+      else if (ret === 's-reveal') renderReveal();
       return;
     }
     G.lawyerProtectedThisRound = null;
@@ -1412,20 +1619,67 @@ function openRulesModal(rolesOnly = false) {
 }
 
 function confirmEndGame() {
+  const inActiveGame = G.players.length > 0 && !G.gameOver && ['s-reveal', 's-intro', 's-night', 's-day'].includes(currentScreen);
+  const aliveIndices = G.players.map((p, i) => (p.alive ? i : -1)).filter((i) => i >= 0);
+  let selectedKick = null;
+  const savedReturnScreen = currentScreen;
+
   showModal(`
-    <h3 style="margin-top:0;">إنهاء الجولة الحالية؟</h3>
-    <p style="color:var(--text2);">سيتم العودة إلى القائمة الرئيسية وإلغاء الجولة الحالية.</p>
-    <div class="grid-2" style="margin-top:16px;">
-      <button class="btn btn-amber" id="m-end-yes">نعم، إنهاء</button>
+    <h3 style="margin-top:0;">إدارة الجولة الحالية</h3>
+    <p style="color:var(--text2);margin-bottom:12px;">يمكنك العودة للرئيسية وإنهاء الجولة، أو إخراج لاعب من اللعب مع كشف دوره وفحص الفوز.</p>
+    <div class="grid-2" style="margin-bottom:${inActiveGame && aliveIndices.length > 0 ? '16px' : '0'};">
+      <button class="btn btn-amber" id="m-end-yes">نعم، إنهاء الجولة</button>
       <button class="btn btn-secondary" id="m-end-no">متابعة</button>
     </div>
+    ${
+      inActiveGame && aliveIndices.length > 0
+        ? `<div style="border-top:1px solid var(--border);padding-top:14px;">
+             <div style="font-weight:800;font-size:0.95rem;margin-bottom:8px;">أو إخراج لاعب من اللعبة (يُعامل كأنه قُتل):</div>
+             <div class="grid-2" style="max-height:190px;overflow-y:auto;margin-bottom:12px;">
+               ${aliveIndices
+                 .map((i) => `<div class="pill-option" data-kick-idx="${i}">${esc(G.players[i].name)}</div>`)
+                 .join('')}
+             </div>
+             <button class="btn btn-secondary" id="m-kick-confirm" disabled style="border-color:rgba(239,68,68,0.45);color:var(--red);">
+               ${UI_ICONS.skull} إخراج اللاعب المختار وكشف دوره
+             </button>
+           </div>`
+        : ''
+    }
   `);
+
   document.getElementById('m-end-yes').onclick = () => {
     closeModal();
     goTo('s-welcome');
     renderWelcome();
   };
   document.getElementById('m-end-no').onclick = closeModal;
+
+  const kickBtn = document.getElementById('m-kick-confirm');
+  if (kickBtn) {
+    document.querySelectorAll('[data-kick-idx]').forEach((pill) => {
+      pill.onclick = () => {
+        SND.tap();
+        document.querySelectorAll('[data-kick-idx]').forEach((x) => x.classList.remove('selected'));
+        pill.classList.add('selected');
+        selectedKick = Number(pill.dataset.kickIdx);
+        kickBtn.disabled = false;
+      };
+    });
+    kickBtn.onclick = () => {
+      if (selectedKick === null) return;
+      SND.death();
+      closeModal();
+      const target = G.players[selectedKick];
+      target.alive = false;
+      const extraNotes = [];
+      const loved = applyLovers(G, selectedKick);
+      if (loved) extraNotes.push(`مات <strong>${esc(loved.name)}</strong> حزناً على شريكه العاشق.`);
+      const inh = transferMafiaRole(G, target.role);
+      if (inh) extraNotes.push(`انتقلت صلاحية <strong>${ROLES[target.role]?.name}</strong> سراً إلى <strong>${esc(inh.name)}</strong>.`);
+      showExecutionReport(target, { extraNotes, kicked: true, returnScreen: savedReturnScreen });
+    };
+  }
 }
 
 window.handleAndroidBack = () => {
@@ -1447,6 +1701,11 @@ window.handleAndroidBack = () => {
 function playSplash() {
   const preloadHero = new Image();
   preloadHero.src = './assets/hero-emblem.png';
+
+  const welcomeEl = document.getElementById('s-welcome');
+  renderWelcome();
+  welcomeEl.classList.add('active', 'await-splash');
+
   const splashEl = document.getElementById('s-splash');
   splashEl.innerHTML = `
     <div class="topbar" style="visibility:hidden;pointer-events:none;width:100%;"><span class="circle-btn"></span></div>
@@ -1466,11 +1725,18 @@ function playSplash() {
       </div>
     </div>
   `;
-  goTo('s-splash');
+  splashEl.classList.add('active');
+  currentScreen = 's-splash';
   SND.splashMystery();
+
   setTimeout(() => {
-    goTo('s-welcome');
-    renderWelcome();
+    welcomeEl.classList.remove('await-splash');
+    welcomeEl.classList.add('welcome-reveal');
+    splashEl.classList.add('splash-hiding');
+    currentScreen = 's-welcome';
+    setTimeout(() => {
+      splashEl.classList.remove('active', 'splash-hiding');
+    }, 360);
   }, 1950);
 }
 

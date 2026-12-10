@@ -11,7 +11,9 @@ import {
   resolveNight,
   checkWin,
   computeVoteTally,
-  resolveExecutionVotes
+  resolveExecutionVotes,
+  cryptoRandom,
+  shuffle
 } from '../js/engine.js';
 
 test('Zero emojis exist in HTML, CSS, or JS source files', () => {
@@ -121,4 +123,30 @@ test('Mayor vote weight is 1 when hidden and configurable when revealed, and tie
   assert.equal(resAfterChange.status, 'winner');
   assert.equal(resAfterChange.targetIdx, 3);
   assert.equal(resAfterChange.maxVotes, 4);
+});
+
+test('Cryptographic RNG and double-shuffle assignPlayersAndStart preserve exact role counts', () => {
+  for (let i = 0; i < 50; i++) {
+    const val = cryptoRandom();
+    assert.ok(val >= 0 && val < 1, `cryptoRandom out of range: ${val}`);
+  }
+
+  const arr = [1, 2, 3, 4, 5, 6, 7, 8];
+  const shuffled = shuffle(arr);
+  assert.deepEqual([...shuffled].sort((a, b) => a - b), arr);
+
+  const g = createInitialGame();
+  const names = ['أ', 'ب', 'ج', 'د', 'هـ', 'و', 'ز', 'ح'];
+  const res = assignPlayersAndStart(g, names);
+  assert.equal(res.ok, true);
+  assert.equal(g.players.length, 8);
+
+  const counts = {};
+  for (const p of g.players) {
+    counts[p.role] = (counts[p.role] || 0) + 1;
+  }
+  assert.equal(counts.mafia, 2);
+  assert.equal(counts.doctor, 1);
+  assert.equal(counts.detective, 1);
+  assert.equal(counts.civilian, 4);
 });
