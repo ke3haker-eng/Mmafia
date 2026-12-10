@@ -13,9 +13,7 @@ import {
   applyLovers,
   checkWin,
   computeVoteTally,
-  resolveExecutionVotes,
-  applyLovers,
-  transferMafiaRole
+  resolveExecutionVotes
 } from './engine.js';
 
 const LS_KEY = 'mafia_v15_settings';

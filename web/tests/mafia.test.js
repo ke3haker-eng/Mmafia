@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 
 import { ROLE_ICONS } from '../js/icons.js';
 import {
@@ -149,4 +150,10 @@ test('Cryptographic RNG and double-shuffle assignPlayersAndStart preserve exact 
   assert.equal(counts.doctor, 1);
   assert.equal(counts.detective, 1);
   assert.equal(counts.civilian, 4);
+});
+
+test('All JS source files pass Node syntax check (no duplicate imports or syntax errors)', () => {
+  for (const file of ['js/icons.js', 'js/engine.js', 'js/app.js']) {
+    execFileSync(process.execPath, ['--check', file], { stdio: 'pipe' });
+  }
 });
